@@ -2,6 +2,10 @@
 
 Dependencies (llm, macro lookup, emit, ask, open_site) come from
 config["configurable"] so tests can swap in fakes without touching the graph.
+
+The user's Kroger store shapes the plan: `inventory` checks the chosen cuisines' staples there before
+planning, `cuisine_gap` asks what to do if core staples are missing, and `stock_check` searches every
+grocery item there before approval (real prices; items it doesn't sell go back for repair).
 """
 
 from langchain_core.runnables import RunnableConfig
@@ -17,7 +21,9 @@ from app.nutrition.usda import UnknownIngredientError
 from app.planner import planner
 from app.models import GroceryList
 from app.planner.llm import LLMOutputError, LLMQuotaError, LLMTooLargeError
-from app.shopping import consolidator, shopper
+from app.shopping import consolidator, inventory as inv, kroger, shopper
+from app.shopping.kroger import KrogerError
+from app.shopping.packs import packs_needed
 
 MAX_REPAIR_ATTEMPTS = 3
 
@@ -38,12 +44,78 @@ async def intake(state: RunState, config: RunnableConfig) -> RunState:
     return {"spec": spec, "warnings": warnings, "repair_attempts": 0}
 
 
+async def _kroger_failed(state: RunState, emit, e: KrogerError) -> RunState:
+    await db.update_run(state["run_id"], status="failed", error=f"{type(e).__name__}: {e}")
+    await emit(events.failed(state["run_id"], type(e).__name__, [str(e)]))
+    return {"error": "kroger"}
+
+
+async def inventory(state: RunState, config: RunnableConfig) -> RunState:
+    """Check the chosen cuisines' staples at the user's Kroger store, before any AI planning."""
+    llm, _, emit = _deps(config)
+    spec, run_id = state["spec"], state["run_id"]
+    if not spec.store_id:
+        await emit(events.progress(run_id, "inventory", "No Kroger store chosen: planning without a store check"))
+        return {"store": None}
+    name = spec.store_name or "your Kroger"
+    await emit(events.progress(run_id, "inventory", f"Checking what {name} sells…"))
+    try:
+        async with config["configurable"]["open_site"](spec) as site:
+            report = await inv.check_cuisines(
+                lambda foods: shopper.search_all(site, foods, max_age_s=inv.STAPLES_MAX_AGE_S),
+                spec.cuisines, llm, run_id)
+    except KrogerError as e:
+        return await _kroger_failed(state, emit, e)
+    except (LLMQuotaError, LLMOutputError, LLMTooLargeError) as e:
+        return await _llm_failed(state, emit, e)
+    found = list(dict.fromkeys(f for r in report.values() for f in r["found"]))
+    missing = list(dict.fromkeys(m for r in report.values() for m in r["missing"]))
+    for cuisine, r in report.items():
+        total = len(r["found"]) + len(r["missing"])
+        gaps = f"; missing: {', '.join(r['missing'])}" if r["missing"] else ""
+        await emit(events.progress(run_id, "inventory", f"{cuisine.title()} at {name}: {len(r['found'])}/{total} staples{gaps}"))
+    return {"store": inv.StoreContext(store_name=name, available=found, unavailable=missing, report=report)}
+
+
+def after_inventory(state: RunState) -> str:
+    if state.get("error"):
+        return "stop"
+    store = state.get("store")
+    return "ask" if store is not None and store.core_missing else "plan"
+
+
+async def cuisine_gap(state: RunState, config: RunnableConfig) -> RunState:
+    """Core staples are missing: you choose substitute, buy elsewhere, or mix. Re-runs from the top on
+    resume, so nothing before interrupt() has side effects."""
+    llm, _, emit = _deps(config)
+    ctx = state["store"]
+    answer = interrupt({"kind": "cuisine_gap", "prompt": inv.gap_prompt(ctx),
+                        "data": {"store": ctx.store_name, "report": ctx.report}})
+    choice = str(answer).strip().lower()
+    choice = choice if choice in ("substitute", "elsewhere", "mix") else "substitute"
+    mix_report = None
+    if choice == "mix":
+        try:
+            async with config["configurable"]["open_site"](state["spec"]) as site:
+                mix_report = await inv.check_cuisines(
+                    lambda foods: shopper.search_all(site, foods, max_age_s=inv.STAPLES_MAX_AGE_S),
+                    [c for c in inv.MIX_CUISINES if c not in ctx.report], llm, state["run_id"])
+        except KrogerError as e:
+            return await _kroger_failed(state, emit, e)
+    ctx = inv.apply_choice(ctx, choice, mix_report)
+    said = {"substitute": "Planning with substitutes for what the store lacks",
+            "elsewhere": f"Keeping the cuisine; buy elsewhere: {', '.join(ctx.buy_elsewhere)}",
+            "mix": f"Mixing in: {', '.join(ctx.mix_cuisines) or 'no cuisine had enough staples; using substitutes'}"}
+    await emit(events.progress(state["run_id"], "inventory", said[choice]))
+    return {"store": ctx}
+
+
 async def plan(state: RunState, config: RunnableConfig) -> RunState:
     llm, _, emit = _deps(config)
     spec, run_id = state["spec"], state["run_id"]
     await emit(events.progress(run_id, "plan", f"Planning {spec.days} days…"))
     try:
-        meal_plan = await planner.generate(spec, llm, run_id)
+        meal_plan = await planner.generate(spec, llm, run_id, store=state.get("store"))
     except (LLMQuotaError, LLMOutputError, LLMTooLargeError, ValueError) as e:
         return await _llm_failed(state, emit, e)
     await db.update_run(run_id, meal_plan_json=meal_plan.model_dump())
@@ -66,7 +138,7 @@ async def solve(state: RunState, config: RunnableConfig) -> RunState:
 
 async def validate(state: RunState, config: RunnableConfig) -> RunState:
     _, lookup, emit = _deps(config)
-    result = await validator.check(state["meal_plan"], state["spec"], lookup)
+    result = await validator.check(state["meal_plan"], state["spec"], lookup, state.get("store"))
     # Saved with the run so a reloaded page can show the same numbers.
     await db.update_run(state["run_id"], nutrition_json={"per_day": result.per_day, "per_meal": result.per_meal})
     msg = "Plan passed every check" if result.passed else f"{len(result.deltas)} problem(s) found"
@@ -80,7 +152,7 @@ async def repair(state: RunState, config: RunnableConfig) -> RunState:
     await emit(events.progress(state["run_id"], "repair", f"Repair round {attempt}/{MAX_REPAIR_ATTEMPTS}"))
     try:
         meal_plan = await planner.repair(state["spec"], state["meal_plan"], state["validation"].deltas,
-                                         llm, state["run_id"])
+                                         llm, state["run_id"], store=state.get("store"))
     except (LLMQuotaError, LLMOutputError, LLMTooLargeError, ValueError) as e:
         return {**await _llm_failed(state, emit, e), "repair_attempts": attempt}
     return {"meal_plan": meal_plan, "repair_attempts": attempt}
@@ -101,14 +173,62 @@ async def consolidate(state: RunState, config: RunnableConfig) -> RunState:
     await db.update_run(run_id, grocery_list_json=grocery_list.model_dump())
     est = f", est. ${grocery_list.est_total_usd:.2f}" if grocery_list.est_total_usd is not None else ""
     await emit(events.progress(run_id, "consolidate", f"Grocery list ready: {len(grocery_list.items)} items{est}"))
-    await emit(events.plan_ready(run_id, state["meal_plan"].model_dump(), state["validation"].per_day,
-                                 state["validation"].per_meal,
-                                 grocery_list.model_dump()))
+    if state.get("store") is None or not spec.store_id:     # with a store, stock_check shows the plan once priced
+        await emit(events.plan_ready(run_id, state["meal_plan"].model_dump(), state["validation"].per_day,
+                                     state["validation"].per_meal, grocery_list.model_dump()))
     return {"grocery_list": grocery_list}
 
 
+async def stock_check(state: RunState, config: RunnableConfig) -> RunState:
+    """Search every grocery item at the store before approval: real prices, and items the store doesn't
+    sell go back to the planner (while repair rounds remain)."""
+    _, lookup, emit = _deps(config)
+    spec, run_id, ctx, gl = state["spec"], state["run_id"], state.get("store"), state["grocery_list"]
+    if ctx is None or not spec.store_id:
+        return {}
+    to_check = [i for i in gl.items if not ctx.sold_elsewhere(i.name)]
+    try:
+        async with config["configurable"]["open_site"](spec) as site:
+            results = await shopper.search_all(site, [i.name for i in to_check])
+    except KrogerError as e:
+        return await _kroger_failed(state, emit, e)
+    missing, priced, total, all_priced = [], {}, 0.0, True
+    for item, cands in zip(to_check, results):
+        ok = [c for c in cands if c.in_stock and c.price and kroger.names_food(c.name, item.name)]
+        if not ok:
+            if not any(c.in_stock and kroger.names_food(c.name, item.name) for c in cands):
+                missing.append(item.name)
+            all_priced = False
+            continue
+        cost = min(c.price * (packs_needed(item.total_grams, c.pack_grams) if c.pack_grams else 1) for c in ok)
+        priced[item.name] = round(cost, 2)
+        total += cost
+    items = [i.model_copy(update={"est_price_usd": priced.get(i.name, i.est_price_usd)}) for i in gl.items]
+    gl = gl.model_copy(update={"items": items, "est_total_usd": round(total, 2) if all_priced and priced else None})
+    await db.update_run(run_id, grocery_list_json=gl.model_dump())
+    est = f"; about ${total:.2f} at {ctx.store_name} prices" if priced else ""
+    await emit(events.progress(run_id, "stock", f"Checked {len(to_check)} items at {ctx.store_name}{est}"))
+    if missing and state.get("repair_attempts", 0) < MAX_REPAIR_ATTEMPTS:
+        ctx = ctx.model_copy(update={"unavailable": list(dict.fromkeys(ctx.unavailable + missing))})
+        result = await validator.check(state["meal_plan"], spec, lookup, ctx)
+        await emit(events.progress(run_id, "stock", f"Not sold at {ctx.store_name}: {', '.join(missing)}. Replanning those meals"))
+        return {"store": ctx, "grocery_list": gl, "validation": result}
+    if missing:
+        await emit(events.progress(run_id, "stock", f"Still not found at {ctx.store_name}: {', '.join(missing)}"))
+    await emit(events.plan_ready(run_id, state["meal_plan"].model_dump(), state["validation"].per_day,
+                                 state["validation"].per_meal, gl.model_dump()))
+    return {"grocery_list": gl}
+
+
+def after_stock_check(state: RunState) -> str:
+    if state.get("error"):
+        return "stop"
+    v = state.get("validation")
+    return "repair" if v is not None and not v.passed else "approve"
+
+
 async def approve(state: RunState, config: RunnableConfig) -> RunState:
-    """Pause until you approve (or edit) the grocery list. Nothing touches Instacart before this.
+    """Pause until you approve (or edit) the grocery list. Nothing is added to the Kroger cart before this.
 
     A LangGraph interrupt: the run is checkpointed, so an approval still works
     after a server restart. This node re-runs from the top on resume, so it has
@@ -118,7 +238,7 @@ async def approve(state: RunState, config: RunnableConfig) -> RunState:
     est = f" (est. ${gl.est_total_usd:.2f})" if gl.est_total_usd is not None else ""
     answer = interrupt({
         "kind": "plan_approval",
-        "prompt": f"Grocery list ready: {len(gl.items)} items{est}. Approve to start filling your Instacart cart, "
+        "prompt": f"Grocery list ready: {len(gl.items)} items{est}. Approve to send them to your Kroger cart, "
                   "or swap a meal you don't like?",
     })
     if answer == "approved":
@@ -167,7 +287,7 @@ async def swap(state: RunState, config: RunnableConfig) -> RunState:
     await emit(events.progress(run_id, "swap", f"Replacing {plan.days[where[0]].day} {old.slot}: {old.title}…"))
     try:
         new_plan = await planner.swap_meal(spec, plan, day, slot, str(req.get("reason", "")), kcal, protein,
-                                           llm, run_id)
+                                           llm, run_id, store=state.get("store"))
     except (LLMQuotaError, LLMOutputError, LLMTooLargeError) as e:
         return await _llm_failed(state, emit, e)
     new_meal = new_plan.days[where[0]].meals[where[1]]
@@ -193,10 +313,14 @@ async def shop(state: RunState, config: RunnableConfig) -> RunState:
     c = config["configurable"]
     spec, run_id, gl = state["spec"], state["run_id"], state["grocery_list"]
     await db.update_run(run_id, grocery_list_json=gl.model_dump())  # in case it was edited
-    await emit(events.progress(run_id, "shop", "Opening Instacart…"))
-    async with c["open_site"](spec.user_id, c["ask"]) as site:
-        report, complete = await shopper.fill_cart(spec, state["meal_plan"], gl, site=site, llm=llm,
-                                                   lookup=lookup, ask=c["ask"], emit=emit, run_id=run_id)
+    ctx = state.get("store")
+    try:
+        async with c["open_site"](spec) as site:
+            report, complete = await shopper.fill_cart(
+                spec, state["meal_plan"], gl, site=site, llm=llm, lookup=lookup, ask=c["ask"], emit=emit,
+                run_id=run_id, elsewhere=ctx.sold_elsewhere if ctx else None)
+    except KrogerError as e:
+        return await _kroger_failed(state, emit, e)
     await db.update_run(run_id, cart_report_json=report.model_dump(),
                         status="cart_ready" if complete else "needs_attention")
     await emit(events.cart_result(run_id, complete, report.model_dump()))

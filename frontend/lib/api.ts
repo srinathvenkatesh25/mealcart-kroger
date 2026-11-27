@@ -1,4 +1,4 @@
-import type { MealSpec, RunRow } from "./types";
+import type { KrogerStatus, KrogerStore, MealSpec, RunRow } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -20,7 +20,7 @@ async function asJson<T>(resp: Response): Promise<T> {
   throw new ApiError(detail);
 }
 
-export async function startRun(body: MealSpec | { text: string }): Promise<{ run_id: string }> {
+export async function startRun(body: MealSpec | { text: string; store_id?: string | null; store_name?: string }): Promise<{ run_id: string }> {
   let resp: Response;
   try {
     resp = await fetch(`${API_URL}/api/runs`, {
@@ -42,4 +42,25 @@ export async function getRun(runId: string): Promise<RunRow | null> {
 
 export function eventsUrl(runId: string, since: number): string {
   return `${API_URL.replace(/^http/, "ws")}/api/runs/${runId}/events?since=${since}`;
+}
+
+/** Where the "Connect Kroger" button goes: the server redirects to Kroger's own sign-in page. */
+export const krogerLoginUrl = `${API_URL}/api/kroger/login`;
+
+export async function krogerStatus(): Promise<KrogerStatus> {
+  return asJson(await fetch(`${API_URL}/api/kroger/status`));
+}
+
+export async function krogerStores(zip: string): Promise<KrogerStore[]> {
+  return asJson(await fetch(`${API_URL}/api/kroger/stores?zip=${encodeURIComponent(zip)}`));
+}
+
+export async function krogerDisconnect(): Promise<void> {
+  await asJson(await fetch(`${API_URL}/api/kroger/disconnect`, { method: "POST" }));
+}
+
+/** Whether a store's products can be searched (some Kroger-family stores have no online catalog). */
+export async function krogerStoreOnline(id: string): Promise<boolean> {
+  const body = await asJson<{ online: boolean }>(await fetch(`${API_URL}/api/kroger/stores/${encodeURIComponent(id)}/check`));
+  return body.online;
 }

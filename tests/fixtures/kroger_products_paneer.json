@@ -1,0 +1,24 @@
+{
+  "_note": "Shaped like Kroger's documented Products API response; replace with a captured response (plan step 0).",
+  "data": [
+    {"productId": "0007680800124", "upc": "0007680800124", "brand": "Deep",
+     "description": "Deep Spinach Paneer", "categories": ["Frozen"],
+     "items": [{"itemId": "0007680800124", "size": "10 oz", "soldBy": "UNIT",
+                "price": {"regular": 6.99, "promo": 0},
+                "fulfillment": {"curbside": true, "delivery": true, "inStore": true, "shipToHome": false},
+                "inventory": {"stockLevel": "HIGH"}}]},
+    {"productId": "0081032801002", "upc": "0081032801002", "brand": "Nanak",
+     "description": "Nanak Paneer Cheese", "categories": ["Dairy"],
+     "items": [{"itemId": "0081032801002", "size": "12 oz", "soldBy": "UNIT",
+                "price": {"regular": 8.79, "promo": 7.99},
+                "fulfillment": {"curbside": true, "delivery": true, "inStore": true, "shipToHome": false},
+                "inventory": {"stockLevel": "LOW"}}]},
+    {"productId": "0081032801019", "upc": "0081032801019", "brand": "Nanak",
+     "description": "Nanak Paneer Cheese Cubes", "categories": ["Dairy"],
+     "items": [{"itemId": "0081032801019", "size": "14 oz", "soldBy": "UNIT",
+                "price": {"regular": 9.49, "promo": 0},
+                "fulfillment": {"curbside": false, "delivery": false, "inStore": true, "shipToHome": false},
+                "inventory": {"stockLevel": "TEMPORARILY_OUT_OF_STOCK"}}]}
+  ],
+  "meta": {"pagination": {"start": 0, "limit": 10, "total": 3}}
+}

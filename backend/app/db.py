@@ -5,6 +5,7 @@ a data change, not a schema change.
 """
 
 import json
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -73,6 +74,27 @@ CREATE TABLE IF NOT EXISTS price_history (
   seen_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_price_history_item ON price_history(user_id, item);
+
+-- Kroger search results per (store, term): the API's daily limits are per app, so repeats are reused.
+CREATE TABLE IF NOT EXISTS kroger_cache (
+  key TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  cached_at REAL NOT NULL            -- unix time
+);
+
+-- What was sent to a Kroger cart. Kroger's cart API is add-only and can't be read back, so this is the
+-- only record, and it is how a second send of the same items is caught before it happens.
+CREATE TABLE IF NOT EXISTS cart_sends (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  item TEXT NOT NULL,
+  upc TEXT NOT NULL,
+  product_name TEXT NOT NULL,
+  quantity INTEGER NOT NULL,
+  sent_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cart_sends_user ON cart_sends(user_id, sent_at);
 """
 
 RUN_JSON_FIELDS = ("meal_spec_json", "meal_plan_json", "grocery_list_json", "cart_report_json", "nutrition_json")
@@ -226,6 +248,44 @@ async def put_usda_cache(query: str, payload: dict[str, Any]) -> None:
             (query, json.dumps(payload), _now()),
         )
         await db.commit()
+
+
+async def get_kroger_cache(key: str, max_age_s: float) -> dict[str, Any] | None:
+    async with aiosqlite.connect(_db_path()) as db:
+        async with db.execute("SELECT payload_json, cached_at FROM kroger_cache WHERE key = ?", (key,)) as cur:
+            row = await cur.fetchone()
+    if row is None or row[1] < time.time() - max_age_s:
+        return None
+    return json.loads(row[0])
+
+
+async def put_kroger_cache(key: str, payload: dict[str, Any]) -> None:
+    async with aiosqlite.connect(_db_path()) as db:
+        await db.execute("INSERT OR REPLACE INTO kroger_cache (key, payload_json, cached_at) VALUES (?, ?, ?)",
+                         (key, json.dumps(payload), time.time()))
+        await db.commit()
+
+
+async def record_cart_sends(run_id: str, user_id: str, lines: list[tuple[str, str, str, int]]) -> None:
+    """lines: (grocery item, upc, product name, quantity) sent to the user's Kroger cart."""
+    now = _now()
+    async with aiosqlite.connect(_db_path()) as db:
+        await db.executemany(
+            "INSERT INTO cart_sends (id, run_id, user_id, item, upc, product_name, quantity, sent_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [(uuid.uuid4().hex, run_id, user_id, item, upc, name, qty, now) for item, upc, name, qty in lines])
+        await db.commit()
+
+
+async def recent_cart_sends(user_id: str, since_iso: str) -> list[dict[str, Any]]:
+    async with aiosqlite.connect(_db_path()) as db:
+        async with db.execute(
+            "SELECT run_id, item, upc, product_name, quantity, sent_at FROM cart_sends "
+            "WHERE user_id = ? AND sent_at >= ? ORDER BY sent_at", (user_id, since_iso),
+        ) as cur:
+            rows = await cur.fetchall()
+    keys = ("run_id", "item", "upc", "product_name", "quantity", "sent_at")
+    return [dict(zip(keys, r)) for r in rows]
 
 
 async def llm_usage(run_id: str) -> dict[str, Any]:

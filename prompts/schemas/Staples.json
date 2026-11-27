@@ -1,0 +1,26 @@
+{
+  "properties": {
+    "core": {
+      "description": "up to 8 ingredients the cuisine can't do without, snake_case",
+      "items": {
+        "type": "string"
+      },
+      "title": "Core",
+      "type": "array"
+    },
+    "extra": {
+      "default": [],
+      "description": "up to 8 more common ingredients, snake_case",
+      "items": {
+        "type": "string"
+      },
+      "title": "Extra",
+      "type": "array"
+    }
+  },
+  "required": [
+    "core"
+  ],
+  "title": "Staples",
+  "type": "object"
+}

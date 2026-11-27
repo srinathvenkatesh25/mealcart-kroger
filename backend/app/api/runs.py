@@ -14,11 +14,14 @@ router = APIRouter(prefix="/api/runs")
 
 @router.post("")
 async def create_run(request: Request, body: dict[str, Any] = Body(...)) -> dict:
-    """Body is a MealSpec, or {"text": "..."} to describe it in words (one LLM call)."""
+    """Body is a MealSpec, or {"text": "...", "store_id"?, "store_name"?} to describe it in words (one LLM call)."""
     state = request.app.state
     try:
         if "text" in body:
             spec = await parse_request(NLRunRequest.model_validate(body).text, state.deps.make_llm())
+            if body.get("store_id"):       # the store is picked on the form, not described in words
+                spec = spec.model_copy(update={"store_id": str(body["store_id"]),
+                                               "store_name": str(body.get("store_name") or "")})
         else:
             spec = MealSpec.model_validate(body)
     except ValidationError as e:

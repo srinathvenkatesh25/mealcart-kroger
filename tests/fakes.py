@@ -1,8 +1,10 @@
-"""Shared test doubles: an offline USDA table and a scripted LLM."""
+"""Shared test doubles: an offline USDA table, a scripted LLM and a fake Kroger store."""
 
 from app.models import DayPlan, Ingredient, Meal, MealPlan
 from app.nutrition.usda import FoodMacros, UnknownIngredientError
-from app.shopping.instacart import Candidate, CartEntry
+from contextlib import asynccontextmanager
+
+from app.shopping.kroger import Candidate
 
 PER_100G = {
     "chicken_breast": (120, 22.5, 0.0, 2.6),
@@ -48,57 +50,51 @@ class ScriptedLLM:
     def __init__(self, replies: dict[str, list]):
         self.replies = {k: list(v) for k, v in replies.items()}
         self.calls: list[tuple[str, str]] = []
+        self.systems: list[str] = []              # the system prompt of each call, in the same order
 
     async def structured(self, schema, system, user, *, purpose, run_id=None, temperature=0.3):
         self.calls.append((purpose, user))
+        self.systems.append(system)
         reply = self.replies[purpose].pop(0)
         if isinstance(reply, Exception):
             raise reply
         return reply
 
 
-def cand(i, name, size, price, grams, in_stock=True):
-    return Candidate(index=i, name=name, size=size, price=price, pack_grams=grams, unit="ct", in_stock=in_stock)
+def cand(i, name, size, price, grams, in_stock=True, upc=None):
+    return Candidate(index=i, name=name, size=size, price=price, pack_grams=grams, unit="ct", in_stock=in_stock,
+                     upc=upc or f"upc-{name}")
 
 
-class FakeSite:
-    """Stores whose search results and carts live in memory; one cart per store, like Instacart."""
+class FakeStore:
+    """A Kroger store in memory: search results per term, and an add-only cart, like Kroger's public API."""
 
-    def __init__(self, catalog: dict[tuple[str, str], list[Candidate]], cart: list[CartEntry] | None = None,
-                 cart_store: str = "quicklly-grocery"):
+    def __init__(self, catalog: dict[str, list[Candidate]], store_name: str = "Kroger - Champaign"):
         self.catalog = catalog
-        self.carts: dict[str, dict[str, CartEntry]] = {}
-        if cart:
-            self.carts[cart_store] = {e.name: e for e in cart}
-        self.prices = {c.name: c for cs in catalog.values() for c in cs}
-        self.adds: list[tuple[str, int]] = []
-        self.adds_at: list[tuple[str, str]] = []          # (store, product)
-        self.delivery_zip: str | None = "12345"
+        self.store_name = store_name
+        self.searched: list[str] = []
+        self.sends: list[list[tuple[str, int]]] = []      # each add_to_cart call: [(upc, quantity), ...]
 
     @property
-    def cart(self) -> dict[str, CartEntry]:
-        """Every store's cart together (product names are unique in these tests)."""
-        return {n: e for c in self.carts.values() for n, e in c.items()}
+    def cart(self) -> dict[str, int]:
+        """upc -> total quantity added (the API can only add, so repeats accumulate)."""
+        total: dict[str, int] = {}
+        for send in self.sends:
+            for upc, qty in send:
+                total[upc] = total.get(upc, 0) + qty
+        return total
 
-    async def list_stores(self):
-        return [("meijer", "Meijer"), ("quicklly-grocery", "Quicklly Indian Grocery"), ("hmart", "HMart"),
-                ("aldi", "ALDI"), ("cvs", "CVS")]
+    async def search(self, term, item, max_age_s=86400):
+        self.searched.append(term)
+        return self.catalog.get(term, [])
 
-    async def search(self, store, query, item, limit=8):
-        return self.catalog.get((store, query), [])
+    async def add_to_cart(self, lines):
+        self.sends.append(list(lines))
 
-    async def add(self, store, query, product_name, packs):
-        self.adds.append((product_name, packs))
-        self.adds_at.append((store, product_name))
-        c = self.prices[product_name]
-        cart = self.carts.setdefault(store, {})
-        e = cart.get(product_name)
-        qty = max(packs, e.quantity if e else 0)
-        cart[product_name] = CartEntry(product_name, c.size, round(c.price * qty, 2), qty, "ct")
-        return qty
 
-    async def cart_lines(self, store):
-        return list(self.carts.get(store, {}).values())
-
-    async def clear_cart(self, store):
-        self.carts.get(store, {}).clear()
+def opener(store: FakeStore):
+    """An open_site for the graph that always opens this fake store."""
+    @asynccontextmanager
+    async def open_site(spec):
+        yield store
+    return open_site

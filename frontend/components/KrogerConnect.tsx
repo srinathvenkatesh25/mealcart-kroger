@@ -1,0 +1,111 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { ApiError, krogerDisconnect, krogerLoginUrl, krogerStatus, krogerStoreOnline, krogerStores } from "@/lib/api";
+import type { KrogerStatus, KrogerStore } from "@/lib/types";
+
+const RETURN: Record<string, string> = {
+  connected: "Kroger is connected.",
+  declined: "Kroger sign-in was cancelled.",
+  failed: "Kroger sign-in didn't finish. Try Connect Kroger again.",
+};
+
+interface Props {
+  zip: string;
+  storeId: string | null;
+  storeName: string;
+  onStore: (store: { id: string | null; name: string }) => void;
+}
+
+/** Connect a Kroger account (sign-in happens on Kroger's own page) and pick the store to plan and shop for. */
+export default function KrogerConnect({ zip, storeId, storeName, onStore }: Props) {
+  const [status, setStatus] = useState<KrogerStatus | null>(null);
+  const [stores, setStores] = useState<KrogerStore[] | null>(null);
+  // Back from Kroger's sign-in page (?kroger=connected): say how it went. Rendered only in the browser.
+  const [message, setMessage] = useState<string | null>(
+    () => RETURN[new URLSearchParams(window.location.search).get("kroger") ?? ""] ?? null);
+  const [looking, setLooking] = useState(false);
+  const [offline, setOffline] = useState<string | null>(null);   // a picked store with no searchable products
+
+  useEffect(() => {
+    if (window.location.search.includes("kroger=")) window.history.replaceState(null, "", window.location.pathname);
+    krogerStatus().then(setStatus).catch(() => setStatus(null));
+  }, []);
+
+  async function find() {
+    setLooking(true);
+    setMessage(null);
+    try {
+      const found = await krogerStores(zip);
+      setStores(found);
+      if (found.length === 0) setMessage(`No Kroger-family stores near ${zip}.`);
+    } catch (e) {
+      setMessage(e instanceof ApiError ? e.message : "Couldn't reach the MealCart server.");
+    } finally {
+      setLooking(false);
+    }
+  }
+
+  async function disconnect() {
+    await krogerDisconnect();
+    setStatus((s) => (s ? { ...s, connected: false } : s));
+  }
+
+  const options = stores ?? (storeId ? [{ id: storeId, name: storeName, chain: "", address: "" }] : []);
+
+  return (
+    <fieldset className="grid kroger">
+      <legend>Your Kroger store</legend>
+      <div className="field field-wide">
+        <span>Kroger account</span>
+        {status === null ? (
+          <small>Checking…</small>
+        ) : !status.configured ? (
+          <small className="warn">Kroger isn&apos;t set up yet: add KROGER_CLIENT_ID and KROGER_CLIENT_SECRET to .env and restart the server.</small>
+        ) : status.connected ? (
+          <p className="row">
+            <span>✓ Connected{status.env !== "production" ? ` (${status.env})` : ""}</span>
+            <button type="button" className="btn btn-quiet" onClick={disconnect}>Disconnect</button>
+          </p>
+        ) : (
+          <p className="row">
+            <a className="btn btn-primary" href={krogerLoginUrl}>Connect Kroger</a>
+            <small>You sign in on Kroger&apos;s page; MealCart never sees your password.</small>
+          </p>
+        )}
+      </div>
+
+      <div className="field field-wide">
+        <span>Store</span>
+        <p className="row">
+          <select required value={storeId ?? ""} aria-label="Kroger store"
+            onChange={(e) => {
+              const picked = options.find((o) => o.id === e.target.value);
+              onStore({ id: picked?.id ?? null, name: picked?.name ?? "" });
+              setOffline(null);
+              if (picked) {
+                krogerStoreOnline(picked.id)
+                  .then((online) => setOffline(online ? null : picked.name))
+                  .catch(() => setOffline(null));
+              }
+            }}>
+            <option value="" disabled>{options.length ? "Choose a store" : "Find stores near your ZIP first"}</option>
+            {options.map((o) => (
+              <option key={o.id} value={o.id}>{o.name}{o.address ? `, ${o.address}` : ""}</option>
+            ))}
+          </select>
+          <button type="button" className="btn btn-quiet" disabled={zip.length !== 5 || looking || !status?.configured}
+            onClick={find}>{looking ? "Looking…" : "Find stores"}</button>
+        </p>
+        <small>Pick the store selected in your Kroger account: Kroger adds items to that store&apos;s cart.</small>
+        {offline && (
+          <small className="warn" role="alert">
+            {offline} has no products MealCart can search (some Kroger-family stores aren&apos;t on Kroger&apos;s online
+            catalog). Pick another store.
+          </small>
+        )}
+      </div>
+      {message && <p className="notice" role="status">{message}</p>}
+    </fieldset>
+  );
+}

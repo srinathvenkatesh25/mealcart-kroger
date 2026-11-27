@@ -1,0 +1,53 @@
+{
+ "_note": "Captured from Kroger's production Locations API near 61820 (2026-11-27), trimmed.",
+ "data": [
+  {
+   "locationId": "09000290",
+   "chain": "RULER",
+   "name": "Ruler - Ruler",
+   "address": {
+    "addressLine1": "2002 W Springfield Ave",
+    "city": "Champaign",
+    "state": "IL",
+    "zipCode": "61821",
+    "county": "CHAMPAIGN COUNTY"
+   }
+  },
+  {
+   "locationId": "09000246",
+   "chain": "RULER",
+   "name": "Ruler - Ruler",
+   "address": {
+    "addressLine1": "102 N Griffin St",
+    "city": "Danville",
+    "state": "IL",
+    "zipCode": "61832",
+    "county": "VERMILION COUNTY"
+   }
+  },
+  {
+   "locationId": "02100946",
+   "chain": "KROGER",
+   "name": "Kroger - Mt Zion",
+   "address": {
+    "addressLine1": "1818 Airport Plz",
+    "city": "Decatur",
+    "state": "IL",
+    "zipCode": "62521",
+    "county": "MACON COUNTY"
+   }
+  },
+  {
+   "locationId": "02100922",
+   "chain": "KROGER",
+   "name": "Kroger - Brettwood Village",
+   "address": {
+    "addressLine1": "3070 N Water St",
+    "city": "Decatur",
+    "state": "IL",
+    "zipCode": "62526",
+    "county": "MACON COUNTY"
+   }
+  }
+ ]
+}

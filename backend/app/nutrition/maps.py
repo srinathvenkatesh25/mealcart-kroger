@@ -136,6 +136,7 @@ def singular(token: str) -> str:
 SPELLINGS = {
     "chilli": "chili", "chilly": "chili", "chily": "chili", "chile": "chili",
     "yoghurt": "yogurt", "aubergine": "eggplant", "courgette": "zucchini", "garbanzo": "chickpea",
+    "leave": "leaf",   # singular("leaves") is "leave": curry leaves, bay leaves
 }
 
 

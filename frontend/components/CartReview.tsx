@@ -20,6 +20,7 @@ export default function CartReview({ report, complete, budget, usage }: {
   const lineFor = (item: string) => report.lines.find((l) => l.grocery_item === item);
   const stores = report.stores?.length ? report.stores : [report.store];
   const multi = stores.length > 1;
+  const elsewhere = report.buy_elsewhere ?? [];
   // With several stores, items are grouped under the store whose cart they're in.
   const groups: { store: string | null; rows: CoverageRow[] }[] = multi
     ? [
@@ -49,7 +50,7 @@ export default function CartReview({ report, complete, budget, usage }: {
   return (
     <section className="cart" aria-labelledby="cart-heading">
       <div className="section-head">
-        <h2 id="cart-heading" ref={heading} tabIndex={-1}>{complete ? "Your cart is ready" : "Your cart needs a look"}</h2>
+        <h2 id="cart-heading" ref={heading} tabIndex={-1}>{complete ? "Sent to your Kroger cart" : "Your cart needs a look"}</h2>
         <p>
           At <b>{stores.join(" and ")}</b> · subtotal <span className="mono">{usd(report.subtotal_usd)}</span>
           {budget !== null && (report.over_budget_by_usd
@@ -60,8 +61,8 @@ export default function CartReview({ report, complete, budget, usage }: {
 
       <div className="cart-sum">
         <div><strong>{usd(report.subtotal_usd)}</strong><small>subtotal before fees</small></div>
-        <div><strong>{report.coverage.length - missing.length}/{report.coverage.length}</strong><small>items covered</small></div>
-        <div><strong>{stores.length}</strong><small>{stores.length === 1 ? "store" : "stores"}</small></div>
+        <div><strong>{report.coverage.length - missing.length}/{report.coverage.length}</strong><small>items sent</small></div>
+        <div><strong>{elsewhere.length}</strong><small>to buy elsewhere</small></div>
         {budget !== null && (
           <div>
             <strong className={report.over_budget_by_usd ? "over" : undefined}>
@@ -82,14 +83,14 @@ export default function CartReview({ report, complete, budget, usage }: {
       {!complete && missing.length > 0 && (
         <p className="callout">
           {missing.length} item{missing.length > 1 ? "s aren't" : " isn't"} fully in the cart:{" "}
-          {missing.map((m) => name(m.item)).join(", ")}. Add {missing.length > 1 ? "them" : "it"} yourself in Instacart,
+          {missing.map((m) => name(m.item)).join(", ")}. Add {missing.length > 1 ? "them" : "it"} yourself on Kroger,
           or start a new plan.
         </p>
       )}
 
       <table className="receipt">
         <thead>
-          <tr><th scope="col">For</th><th scope="col">In your cart</th><th scope="col" className="num">Need / have</th>
+          <tr><th scope="col">For</th><th scope="col">Sent to your cart</th><th scope="col" className="num">Need / sent</th>
             <th scope="col" className="num">Price</th></tr>
         </thead>
         {groups.map((g) => (
@@ -109,6 +110,14 @@ export default function CartReview({ report, complete, budget, usage }: {
         </tfoot>
       </table>
 
+      {elsewhere.length > 0 && (
+        <section className="elsewhere" aria-labelledby="elsewhere-heading">
+          <h3 id="elsewhere-heading">Buy these at another shop</h3>
+          <p className="muted">You chose to keep these for your cuisine; {stores[0]} doesn&apos;t sell them, so they weren&apos;t sent.</p>
+          <ul>{elsewhere.map((e) => <li key={e}>{name(e)}</li>)}</ul>
+        </section>
+      )}
+
       {report.notes.length > 0 && (
         <ul className="notes">{report.notes.map((n) => <li key={n}>{n}</li>)}</ul>
       )}
@@ -117,12 +126,11 @@ export default function CartReview({ report, complete, budget, usage }: {
 
       <div className="checkout">
         <p>
-          {multi
-            ? `Your list is in ${stores.length} separate Instacart carts, one per store. Check out each one in the Instacart app or your usual browser; MealCart never checks out.`
-            : "MealCart never checks out. Review the cart and pay in the Instacart app or your usual browser."}
+          Kroger doesn&apos;t let apps read your cart, so this is what MealCart sent. Open your Kroger cart to check the
+          items and quantities, then check out there. MealCart never checks out.
         </p>
-        <a className="btn btn-primary" href="https://www.instacart.com/store/" target="_blank" rel="noreferrer">
-          Open Instacart
+        <a className="btn btn-primary" href={report.cart_url || "https://www.kroger.com/cart"} target="_blank" rel="noreferrer">
+          Open my Kroger cart
         </a>
       </div>
     </section>

@@ -28,10 +28,10 @@ const FAILURES: Record<string, string> = {
   cancelled_by_user: "You cancelled this plan. Nothing was added to your cart.",
   invalid_edit: "The edited grocery list couldn't be read.",
   HitlTimeoutError: "Nobody answered a question within 15 minutes, so the run stopped.",
-  LoginFailedError: "Signing in to Instacart didn't finish.",
-  LoginRequiredError: "You're not signed in to Instacart. Run python scripts/login.py once, then try again.",
-  HumanCheckError: "Instacart asked for a human check. Set BROWSER_MODE=visible in .env, restart the server, and solve it in the Chrome window.",
-  ProfileBusyError: "Another run is already using the Instacart browser. Close it and try again.",
+  KrogerAuthError: "Kroger needs you to sign in again. Use Connect Kroger on the form, then start a new plan.",
+  KrogerQuotaError: "Kroger's daily limit for this app is used up. Try again tomorrow.",
+  KrogerError: "Kroger couldn't complete a request. Try again in a few minutes.",
+  kroger: "Kroger couldn't complete a request. See Activity for the reason.",
   LLMQuotaError: "Every AI model in your list is out of free quota, busy, or not answering right now. Try again in a few minutes.",
   APITimeoutError: "An AI model stopped answering. Start a new plan; MealCart now moves to the next model when this happens.",
   APIConnectionError: "MealCart couldn't reach the AI service. Check your internet connection and start a new plan.",
@@ -68,7 +68,7 @@ export default function Home() {
     if ((state.approved && !seen.approved) || (state.report && !seen.report)) setStep("cart");
   }
 
-  async function submit(body: MealSpec | { text: string }) {
+  async function submit(body: MealSpec | { text: string; store_id?: string | null; store_name?: string }) {
     setFormError(null);
     try {
       await start(body);
@@ -117,8 +117,8 @@ export default function Home() {
               <h1>A week of meals that hits your numbers.</h1>
               <p>
                 Set your daily calories and protein. MealCart plans the meals, checks every day against USDA
-                nutrition data, and fills your Instacart cart. You approve the list first, and you always check
-                out yourself.
+                nutrition data, plans around what your Kroger store sells, and fills your Kroger cart. You approve
+                the list first, and you always check out yourself on Kroger.
               </p>
             </section>
             <SpecForm busy={false} error={formError} onSubmit={submit} />
@@ -130,7 +130,7 @@ export default function Home() {
               <ol>
                 <li><b>Meals.</b> An AI picks meals; software sizes every portion to your targets and checks it against USDA data.</li>
                 <li><b>Grocery list.</b> Swap meals you don&apos;t like, untick what you have, and confirm the list.</li>
-                <li><b>Instacart cart.</b> Chrome fills your cart and checks it against the list. You check out.</li>
+                <li><b>Kroger cart.</b> MealCart adds the items to your Kroger cart through Kroger&apos;s API. You check out on Kroger.</li>
               </ol>
             </section>
           </aside>
@@ -197,8 +197,8 @@ export default function Home() {
             note: state.approved ? `✓ ${total} items confirmed` : list ? `${kept.length} items to buy` : "After the meals",
           },
           {
-            id: "cart", label: "Instacart cart", disabled: !state.approved && !state.report,
-            note: state.report ? (state.status === "cart_ready" ? "✓ ready to check out" : "Needs a look")
+            id: "cart", label: "Kroger cart", disabled: !state.approved && !state.report,
+            note: state.report ? (state.status === "cart_ready" ? "✓ sent to Kroger" : "Needs a look")
               : shopping ? `Filling… ${Math.min(addedSoFar, total)}/${total}` : "After you confirm the list",
           },
         ]} />
@@ -253,12 +253,12 @@ export default function Home() {
                         {budget !== null && (est > budget
                           ? <> · <span className="over">${(est - budget).toFixed(2)} over your ${budget.toFixed(0)} budget</span></>
                           : <> · within your ${budget.toFixed(0)} budget</>)}</>
-                      : <> · the price is shown after shopping</>}
+                      : <> · prices appear once the store is checked</>}
                   </span>
                   <div className="row">
                     <button type="button" className="btn btn-quiet" onClick={() => setStep("meals")}>← Back to meals</button>
                     <button type="button" className="btn btn-primary" onClick={confirmList}>
-                      Confirm list and fill my Instacart cart
+                      Confirm list and send to my Kroger cart
                     </button>
                   </div>
                 </div>

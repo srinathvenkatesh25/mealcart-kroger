@@ -40,5 +40,6 @@ failed_model_cooldown_s: 600
 max_ai_calls_per_run: 40
 days_per_plan_call: 7
 shopping:
-  stores_shortlisted: 4
-  max_stores_per_run: 3
+  retailer: Kroger public API
+  stores_per_run: 1
+  cart: add-only

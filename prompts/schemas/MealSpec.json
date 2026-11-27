@@ -59,9 +59,26 @@
       "title": "Budget Weekly Usd"
     },
     "zip_code": {
-      "description": "US ZIP; checked against Instacart's delivery address",
+      "description": "US ZIP; used to find Kroger stores nearby",
       "pattern": "^\\d{5}$",
       "title": "Zip Code",
+      "type": "string"
+    },
+    "store_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Store Id"
+    },
+    "store_name": {
+      "default": "",
+      "title": "Store Name",
       "type": "string"
     },
     "include_snacks": {

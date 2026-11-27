@@ -1,0 +1,154 @@
+{
+ "_note": "Captured from Kroger's production Products API (Kroger - Mt Zion, 2026-11-27), trimmed to the fields MealCart reads.",
+ "data": [
+  {
+   "productId": "0001111060903",
+   "upc": "0001111060903",
+   "brand": "Kroger",
+   "description": "Kroger\u00ae Grade A Large White Eggs",
+   "categories": [
+    "Dairy",
+    "Breakfast"
+   ],
+   "items": [
+    {
+     "itemId": "0001111060903",
+     "inventory": {
+      "stockLevel": "HIGH"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 1.49,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-11-14T13:22:29.841Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "12 ct",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0001111060933",
+   "upc": "0001111060933",
+   "brand": "Kroger",
+   "description": "Kroger\u00ae Grade A Large White Eggs",
+   "categories": [
+    "Breakfast",
+    "Dairy"
+   ],
+   "items": [
+    {
+     "itemId": "0001111060933",
+     "inventory": {
+      "stockLevel": "HIGH"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 2.19,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-11-20T13:09:22.643Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "18 ct",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0001111079770",
+   "upc": "0001111079770",
+   "brand": "Simple Truth",
+   "description": "Simple Truth\u2122 Natural Cage Free Grade A Large Brown Eggs",
+   "categories": [
+    "Breakfast",
+    "Dairy",
+    "Natural & Organic"
+   ],
+   "items": [
+    {
+     "itemId": "0001111079770",
+     "inventory": {
+      "stockLevel": "HIGH"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 3.09,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-11-26T13:49:51.159Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "12 ct / 24 oz",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0001111060904",
+   "upc": "0001111060904",
+   "brand": "Kroger",
+   "description": "Kroger\u00ae Grade A Extra Large White Eggs",
+   "categories": [
+    "Dairy",
+    "Breakfast"
+   ],
+   "items": [
+    {
+     "itemId": "0001111060904",
+     "inventory": {
+      "stockLevel": "HIGH"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 1.69,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-07-29T20:07:20.003Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "12 ct",
+     "soldBy": "UNIT"
+    }
+   ]
+  }
+ ]
+}

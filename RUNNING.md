@@ -3,22 +3,23 @@
 > Product overview, personas and design decisions: see the [README](README.md). This page is the
 > setup and run guide.
 
-MealCart plans a week of meals that hit your calorie and protein targets, checks every day against USDA
-nutrition data, and fills your Instacart cart. It stops at a filled, verified cart.
-**It never checks out. You do that yourself.**
+MealCart plans a week of meals that hit your calorie and protein targets around what your Kroger store
+sells, checks every day against USDA nutrition data, and adds the groceries to your Kroger cart through
+Kroger's public API. **It never checks out. You do that yourself on Kroger.**
 
 - How it was built and why: [docs/project-report.md](docs/project-report.md)
 - Full spec: [docs/build-plan.md](docs/build-plan.md)
 
 ## What you need
 
-- A Mac with **Google Chrome** installed (the app drives your real Chrome)
-- Python 3.11 and Node 20+
-- An Instacart account **with no saved payment card** (remove it in Instacart's settings)
+- Python 3.11 and Node 20+ (no browser automation: nothing else to install)
+- A Kroger customer account with your usual store selected (Kroger, Ralphs, Fred Meyer, King Soopers and
+  other Kroger-family stores)
 - Free API keys:
   - **Gemini** (the AI that plans meals): https://aistudio.google.com/apikey
   - **USDA FoodData Central** (nutrition data): https://api.data.gov/signup/
   - **Groq** (optional backup AI): https://console.groq.com
+  - **Kroger Developer** app: https://developer.kroger.com (see below)
 
 ## Setup (once)
 
@@ -33,18 +34,27 @@ cd frontend
 npm install
 ```
 
-Open `.env` and fill in `LLM_API_KEY` (your Gemini key), `USDA_API_KEY`, and optionally `GROQ_API_KEY`.
+Only copy `.env.example` the first time; never over an existing `.env`. Open `.env` and fill in
+`LLM_API_KEY` (your Gemini key), `USDA_API_KEY`, and optionally `GROQ_API_KEY`.
 
-Sign in to Instacart once, in the app's own Chrome profile (kept in `profiles/`, never committed):
+### Register a Kroger app (about 15 minutes)
+
+1. Create a free account at https://developer.kroger.com and register an application.
+2. Turn on the **Products**, **Locations**, **Cart** and **Identity** APIs.
+3. Set the redirect URI to `http://localhost:8000/api/kroger/callback`. If Kroger won't accept it, use the
+   one it allows and put the same value in `KROGER_REDIRECT_URI`.
+4. Copy the client ID and secret into `.env`:
 
 ```bash
-cd ~/mealcart-agent
-source .venv/bin/activate
-python scripts/login.py
+KROGER_CLIENT_ID=
+KROGER_CLIENT_SECRET=
+KROGER_ENV=certification
+KROGER_REDIRECT_URI=http://localhost:8000/api/kroger/callback
 ```
 
-It asks for your email, then the code Instacart sends. Later, `python scripts/login.py --check`
-tells you whether the saved session still works.
+`certification` is Kroger's test environment, and only accepts keys made for it. If the form says Kroger
+refused the sign-in and your app is a production app, set `KROGER_ENV=production`. Production means real
+carts: items MealCart adds appear in your Kroger cart (it still never checks out).
 
 ## Run
 
@@ -67,66 +77,61 @@ npm run dev
 
 Open http://localhost:3000. **After changing any backend code, restart terminal 1.**
 
-## Demo script (about 5 minutes)
+## Try it end to end
 
-1. **Set targets.** The form is filled with defaults: 2,200 kcal, 140 g protein, Indian, no mushrooms
-   or mayonnaise, 30 minutes per meal. Change anything, then click **Plan my week**.
-2. **Watch the activity feed.** It shows the AI planning, software sizing every portion, and the
-   checks. Lines labelled "AI model" appear only if a model's free quota runs out and it switches.
-3. **Read the week.** Each day is a nutrition label: calories and protein against your targets.
-   Every meal shows its own calories and protein, adding up to the day. Click a meal for its
-   carbs and fat, each ingredient's grams, calories and protein, and the steps.
-4. **Swap a meal you don't like.** Hover a meal, click **Swap**, say why, tick ingredients to avoid.
-   One AI call replaces just that meal, the day is re-balanced, and the list is rebuilt.
-5. **Check the grocery list.** Untick anything you already have. The card shows the estimated cost
-   against your budget (once prices from an earlier cart are known).
-6. **Click Fill my cart.** MealCart shops in a hidden Chrome window; the activity feed shows each item
-   as it's added. A window appears only if you need to sign in. If your cart already has items it
-   asks whether to empty it. To watch the browser instead, set `BROWSER_MODE=visible` in `.env`.
-7. **Review the cart.** Every item is checked against the list (needed vs in cart, price, substitutes).
-   Items the best store doesn't stock are bought at the next-best store (up to 3 stores), so the
-   review groups items by store with each store's subtotal. Check out each store's cart yourself.
+1. **Connect Kroger.** Under **Your Kroger store**, click **Connect Kroger** and sign in on Kroger's page.
+   You come back to MealCart showing "Connected". MealCart never sees your password.
+2. **Pick your store.** Enter your ZIP, click **Find stores**, and choose the store selected in your Kroger
+   account. Kroger adds items to that store's cart, so the two must match.
+3. **Set targets and a cuisine**, then click **Plan my week**.
+4. **Cuisine check.** Before any AI planning, MealCart checks the cuisine's staples at your store. If core
+   ones are missing (for example paneer or toor dal), it asks you to choose: use substitutes, buy those
+   elsewhere, or mix in cuisines the store fully stocks.
+5. **Read the week.** Every day is checked against your calories and protein. Click a meal for its
+   ingredients, grams and steps. Swap a meal you don't like.
+6. **Check the grocery list.** Every item has already been searched at your store, so the estimate uses
+   real Kroger prices, and anything the store doesn't sell was replanned. Untick what you have.
+7. **Confirm.** MealCart picks a product for each item and adds them all to your Kroger cart in one
+   request. Items you chose to buy elsewhere are listed separately and never sent.
+8. **Open your Kroger cart** (the button on the review) and check it. Kroger's API can't read a cart back,
+   so the review shows what MealCart sent. Check out on Kroger yourself.
+9. **Run again** and MealCart warns you before sending the same products a second time, because Kroger's
+   API can't remove items.
 
 ## When something goes wrong
 
 | What you see | Why, and what to do |
 |---|---|
 | `zsh: number expected` or a folder named `#` | A `#` comment was pasted after a command. Run the commands exactly as written above. |
-| The page loads but the form is missing at `http://192.168...:3000` | Only `http://localhost:3000` is supported; the server is private to this Mac on purpose. |
 | "Can't reach the MealCart server" | Terminal 1 isn't running, or was stopped. Start it again. |
 | A fix doesn't seem to apply | The server doesn't reload itself. Press Ctrl+C in terminal 1 and start it again. |
+| "Kroger isn't set up yet" on the form | `KROGER_CLIENT_ID` or `KROGER_CLIENT_SECRET` is missing in `.env`. Add them and restart terminal 1. |
+| Kroger's page says the redirect URI is invalid | The URI on your Kroger app and `KROGER_REDIRECT_URI` differ. Make them identical. |
+| "Kroger sign-in didn't finish" | Click **Connect Kroger** again. |
+| "Kroger needs you to sign in again" | Your sign-in expired. Click **Connect Kroger**, then start a new plan. |
+| "Kroger's daily limit for this app is used up" | Kroger limits each app per day (products 10,000, cart 5,000). Searches are cached; try again tomorrow. |
+| No stores found | Kroger-family stores only, within 50 miles. Try a nearby ZIP. |
+| "has no products MealCart can search" after picking a store | Some Kroger-family stores (for example Ruler Foods) aren't in Kroger's online catalog. Pick a Kroger store. |
+| Items missing from your Kroger cart | The cart is the store selected in your Kroger account. Make sure it's the store you picked in MealCart. |
 | "AI model: ... quota used up. Switching to ..." | Normal. Gemini's free tier gives each model about 20 requests a day. The run continues on the next model. |
 | "Every AI model ... is out of free quota" | All models are used up for today. Wait (the message says how long) or add another key. |
-| Slow run, "rate-limited; waiting Ns" | Running on Groq, whose free tier allows 8,000 tokens a minute. It's waiting, not stuck. |
-| "Request too large" (413) | Groq's cap per request. The app splits the request and retries; if you still see it, you're on an old server: restart. |
-| "Another run is already using the Instacart browser" | Another run, or `scripts/login.py`, has the profile open. Wait for it to finish or close its Chrome window, then retry. |
-| "You're not signed in to Instacart" | Run `python scripts/login.py` again; Instacart ended the session. (In the default `auto` mode a window opens for the sign-in by itself.) |
-| "Instacart asked for a human check" | Hidden Chrome can't pass a CAPTCHA. Set `BROWSER_MODE=visible` in `.env`, restart the server, run again and solve it in the window. |
 | "Heads up: Main protein 'chicken' conflicts with your restriction..." | Your protein and diet contradict. The protein was ignored. Fix the form to avoid this. |
-| "Guard blocked N checkout/payment requests" | Expected. The app's Chrome refuses checkout pages by design. |
 
 ## Tests
 
 ```bash
 cd ~/mealcart-agent
 source .venv/bin/activate
-pytest -q                                  # all 233, about 75 seconds (includes real-Chrome tests)
-pytest -q --ignore=tests/test_session.py   # without the Chrome tests, about 2 seconds
+pytest -q          # all tests, about 5 seconds; fake AI, fake Kroger store, no network
+cd frontend && npx next typegen && npx tsc --noEmit && npx eslint .
 ```
-
-Tests use fake AI and a fake store; the running app never does.
-
-## Scripts
-
-| Script | What it does |
-|---|---|
-| `scripts/login.py` | Sign in to Instacart once (`--check`, `--manual`) |
 
 ## Project layout
 
 ```
 backend/app/   api/ graph/ intake/ nutrition/ planner/ shopping/ hitl/ + config, db, models
 frontend/      Next.js page (app/, components/, lib/)
-tests/         unit, graph, API and real-Chrome tests
+prompts/       every AI prompt, model settings and reply schemas (generated from the code)
+tests/         unit, graph and API tests; fixtures/kroger_*.json
 docs/          project report, build plan, original plan and review
 ```

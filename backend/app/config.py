@@ -47,13 +47,15 @@ class Settings(BaseSettings):
     # use 1 for small local models that struggle with long replies.
     llm_days_per_call: int = 7
     usda_api_key: str = ""
-    profile_root: str = "profiles"
+    # Kroger public API (https://developer.kroger.com): the app's ID and secret; the user signs in on Kroger.
+    kroger_client_id: str = ""
+    kroger_client_secret: str = ""
+    kroger_env: str = "certification"     # certification (api-ce.kroger.com) or production (api.kroger.com)
+    kroger_redirect_uri: str = "http://localhost:8000/api/kroger/callback"
+    profile_root: str = "profiles"   # per-user private files: the Kroger sign-in tokens
     database_path: str = "./mealcart.db"
     checkpoint_path: str = "./checkpoints.db"
     single_user_id: str = "user_default"
-    # hidden: Chrome runs with no window. visible: you watch it. auto: hidden, except a window
-    # opens when you need to sign in (a CAPTCHA can only be solved in a visible window).
-    browser_mode: str = "auto"
     web_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
 

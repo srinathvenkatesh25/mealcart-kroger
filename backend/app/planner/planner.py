@@ -51,9 +51,9 @@ async def _plan_days(spec: MealSpec, system: str, chunk: list[str], earlier: lis
 
 
 async def generate(spec: MealSpec, llm: StructuredLLM, run_id: str | None = None,
-                   days_per_call: int | None = None) -> MealPlan:
+                   days_per_call: int | None = None, store=None) -> MealPlan:
     per_call = days_per_call or get_settings().llm_days_per_call
-    system = prompts.planner_system(spec)
+    system = prompts.planner_system(spec, store)
     names = WEEKDAYS[: spec.days]
     days: list[DayPlan] = []
     for start in range(0, len(names), per_call):
@@ -73,29 +73,29 @@ def hints_by_day(plan: MealPlan, deltas: list[str]) -> dict[str, list[str]]:
 
 
 async def _repair_days(spec: MealSpec, failing: list[DayPlan], grouped: dict[str, list[str]],
-                       llm: StructuredLLM, run_id: str | None) -> list[DayPlan]:
+                       llm: StructuredLLM, run_id: str | None, store=None) -> list[DayPlan]:
     """Ask for a fix of these days; if the request is too big for the model, split it in two."""
     try:
-        reply = await llm.structured(MealPlan, prompts.planner_system(spec), prompts.repair_user(failing, grouped),
+        reply = await llm.structured(MealPlan, prompts.planner_system(spec, store), prompts.repair_user(failing, grouped),
                                      purpose="repair", run_id=run_id, temperature=0.2)
     except LLMTooLargeError:
         if len(failing) == 1:
             raise
         mid = len(failing) // 2
-        return (await _repair_days(spec, failing[:mid], grouped, llm, run_id)
-                + await _repair_days(spec, failing[mid:], grouped, llm, run_id))
+        return (await _repair_days(spec, failing[:mid], grouped, llm, run_id, store)
+                + await _repair_days(spec, failing[mid:], grouped, llm, run_id, store))
     return _align(reply, [d.day for d in failing])
 
 
 async def repair(spec: MealSpec, plan: MealPlan, deltas: list[str], llm: StructuredLLM,
-                 run_id: str | None = None) -> MealPlan:
+                 run_id: str | None = None, store=None) -> MealPlan:
     """Fix the failing days (one call when it fits the model, several when it doesn't);
     passing days are kept as they are."""
     grouped = hints_by_day(plan, deltas)
     if not grouped:
         return plan
     failing = [d for d in plan.days if d.day in grouped]
-    fixed = {d.day: d for d in await _repair_days(spec, failing, grouped, llm, run_id)}
+    fixed = {d.day: d for d in await _repair_days(spec, failing, grouped, llm, run_id, store)}
     return MealPlan(days=[fixed.get(d.day, d) for d in plan.days])
 
 
@@ -109,14 +109,14 @@ def find_meal(plan: MealPlan, day: str, slot: str) -> tuple[int, int] | None:
 
 
 async def swap_meal(spec: MealSpec, plan: MealPlan, day: str, slot: str, reason: str, kcal: float,
-                    protein: float, llm: StructuredLLM, run_id: str | None = None) -> MealPlan:
+                    protein: float, llm: StructuredLLM, run_id: str | None = None, store=None) -> MealPlan:
     """One LLM call replaces one meal; the rest of the week is untouched."""
     where = find_meal(plan, day, slot)
     if where is None:
         raise LookupError(f"no {slot} on {day}")
     di, mi = where
     old = plan.days[di].meals[mi]
-    new = await llm.structured(Meal, prompts.planner_system(spec),
+    new = await llm.structured(Meal, prompts.planner_system(spec, store),
                                prompts.swap_user(plan, plan.days[di].day, old, reason, kcal, protein),
                                purpose="swap", run_id=run_id, temperature=0.5)
     updated = plan.model_copy(deep=True)

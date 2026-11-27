@@ -24,8 +24,8 @@ export default function ShoppingProgress({ lines, total }: { lines: ProgressLine
 
   return (
     <section className="progress-card" aria-live="polite" aria-labelledby="progress-title">
-      <p className="eyebrow">Filling your Instacart cart</p>
-      <h2 id="progress-title">{current ? `Shopping at ${current}` : shop.length ? "Choosing a store…" : "Opening Instacart…"}</h2>
+      <p className="eyebrow">Sending to your Kroger cart</p>
+      <h2 id="progress-title">{current ? `Shopping at ${current}` : "Finding your products…"}</h2>
       <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
         aria-label="Items added to your cart"><span style={{ width: `${pct}%` }} /></div>
       <p>
@@ -41,7 +41,7 @@ export default function ShoppingProgress({ lines, total }: { lines: ProgressLine
           ))}
         </div>
       )}
-      <p className="fine">Chrome runs hidden. Every step, including which AI model answered, is in Activity. MealCart never opens checkout.</p>
+      <p className="fine">MealCart only adds items through Kroger&apos;s API; it can&apos;t check out. Every step, including which AI model answered, is in Activity.</p>
     </section>
   );
 }

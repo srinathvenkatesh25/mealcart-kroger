@@ -39,6 +39,18 @@ def _exclusion_hints(day: DayPlan, spec: MealSpec) -> list[str]:
     ]
 
 
+def _store_hints(day: DayPlan, store) -> list[str]:
+    if store is None:
+        return []
+    hints = []
+    for meal in day.meals:
+        for ing in meal.ingredients:
+            if (food := store.not_sold(ing.name)) is not None:
+                hints.append(f"{day.day} {meal.slot}: '{ing.name}' is not sold at {store.store_name} "
+                             f"({food.replace('_', ' ')}) — use an ingredient the store sells")
+    return hints
+
+
 def _meal_rule_hints(day: DayPlan, spec: MealSpec) -> list[str]:
     hints = []
     allowed_equipment = {normalize(e) for e in spec.equipment}
@@ -102,7 +114,8 @@ def _variety_hints(plan: MealPlan) -> list[str]:
     return hints
 
 
-async def check(plan: MealPlan, spec: MealSpec, lookup: MacroLookup) -> ValidationResult:
+async def check(plan: MealPlan, spec: MealSpec, lookup: MacroLookup, store=None) -> ValidationResult:
+    """`store` (a StoreContext): ingredients the user's store is known not to sell fail too."""
     targets = {"calories": spec.macros.calories, "protein_g": spec.macros.protein_g}
     deltas: list[str] = []
     per_day: dict[str, dict[str, float]] = {}
@@ -161,6 +174,7 @@ async def check(plan: MealPlan, spec: MealSpec, lookup: MacroLookup) -> Validati
             deltas.append(f"{day.day}: no ingredients")
         deltas += _exclusion_hints(day, spec)
         deltas += _meal_rule_hints(day, spec)
+        deltas += _store_hints(day, store)
 
     deltas += _variety_hints(plan)
     return ValidationResult(passed=not deltas, per_day=per_day, per_meal=per_meal, deltas=deltas)

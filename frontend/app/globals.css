@@ -892,10 +892,74 @@ input[type="checkbox"] {
   gap: 10px;
 }
 
-.shot {
-  width: 100%;
+.gap-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Three choices, each a button with its consequence under it. */
+.choices {
+  display: grid;
+  gap: 8px;
+}
+
+.choices .btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 2px;
+  min-height: 48px;
+}
+
+.choices .btn small {
+  font-weight: 400;
+  font-size: 0.8125rem;
+  opacity: 0.85;
+}
+
+/* Kroger account and store on the form */
+.kroger select {
+  flex: 1 1 240px;
+  min-width: 0;
+  min-height: 44px;
+  font: inherit;
+  padding: 8px 10px;
   border: 1px solid var(--hair);
   border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+}
+
+.kroger .row {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.warn {
+  color: var(--chili);
+}
+
+/* Items the user buys at another shop: listed, never sent to Kroger */
+.elsewhere {
+  border: 1px dashed var(--hair);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  margin: 16px 0;
+}
+
+.elsewhere h3 {
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.elsewhere ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  columns: 2;
 }
 
 .notice {
@@ -1669,7 +1733,7 @@ dialog.activity-drawer .feed ol {
   margin-top: 12px;
 }
 
-/* Instacart progress */
+/* Shopping progress */
 .progress-card {
   display: flex;
   flex-direction: column;

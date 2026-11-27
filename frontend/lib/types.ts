@@ -5,12 +5,9 @@ export type CookingSkill = "basic" | "intermediate" | "advanced";
 export type Slot = "breakfast" | "mid_morning" | "lunch" | "evening" | "dinner";
 export type HitlKind =
   | "plan_approval"
-  | "login_email"
-  | "login_password"
-  | "email_code"
-  | "captcha"
+  | "cuisine_gap"
   | "substitution_approval"
-  | "cart_clear_approval";
+  | "resend_approval";
 export type RunStatus = "running" | "awaiting_hitl" | "cart_ready" | "needs_attention" | "failed";
 
 export interface MealSpec {
@@ -19,6 +16,8 @@ export interface MealSpec {
   cuisines: string[];
   budget_weekly_usd: number | null;
   zip_code: string;
+  store_id: string | null;   // the Kroger store: must be the one selected in the user's Kroger account
+  store_name: string;
   include_snacks: boolean;
   allergies: string[];
   dietary_restrictions: string[];
@@ -131,13 +130,31 @@ export interface CartReport {
   currency: string;
   over_budget_by_usd: number | null;
   notes: string[];
+  buy_elsewhere?: string[];   // items to buy at another shop; never sent to Kroger
+  cart_url?: string;          // Kroger's cart API can't be read back: check the cart here
+}
+
+/** Staples found and missing at the store, per cuisine (cuisine_gap question data). */
+export type CuisineReport = Record<string, { found: string[]; missing: string[]; core_missing: string[] }>;
+
+export interface KrogerStatus {
+  configured: boolean;
+  connected: boolean;
+  env: string;
+}
+
+export interface KrogerStore {
+  id: string;
+  name: string;
+  chain: string;
+  address: string;
 }
 
 export interface Question {
   event_id: string;
   kind: HitlKind;
   prompt: string;
-  screenshot_b64?: string;
+  data?: { store?: string; report?: CuisineReport };
 }
 
 export interface SwapRequest {
@@ -168,7 +185,7 @@ export interface LlmUsage {
   input_tokens: number;
   output_tokens: number;
   cost_usd: number;
-  models: { model: string; calls: number; tokens: number }[];
+  models: { model: string; calls: number; tokens: number; avg_latency_ms?: number | null }[];
 }
 
 export interface RunRow {
@@ -180,7 +197,7 @@ export interface RunRow {
   cart_report_json: CartReport | null;
   nutrition_json: Nutrition | null;
   error: string | null;
-  open_hitl_event: { id: string; kind: HitlKind; payload: { prompt: string } } | null;
+  open_hitl_event: { id: string; kind: HitlKind; payload: { prompt: string; data?: Question["data"] } } | null;
   last_seq: number;
   llm_usage: LlmUsage;
 }

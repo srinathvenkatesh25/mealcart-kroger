@@ -9,7 +9,7 @@ export interface StepTab {
   disabled?: boolean;
 }
 
-/** The run as three steps: Meals, Grocery list, Instacart cart. */
+/** The run as three steps: Meals, Grocery list, Kroger cart. */
 export default function StepTabs({ tabs, value, onChange }: { tabs: StepTab[]; value: Step; onChange: (s: Step) => void }) {
   return (
     <div className="step-tabs" role="tablist" aria-label="Steps">

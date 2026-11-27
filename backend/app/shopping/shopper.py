@@ -1,21 +1,23 @@
-"""Fill Instacart carts from a grocery list. Never checks out.
+"""Fill the user's Kroger cart from a grocery list, through Kroger's public API. Never checks out.
 
-The first shortlisted store gets the whole list. Only the items it doesn't stock are looked for at
-the next shortlisted stores, up to MAX_STORES in total (each store is a separate cart with its own
-fee and minimum). Only items no store has fall back to substitutes.
+One store (the one the user picked, which must be the store selected in their Kroger account). Every item is
+searched at that store, one LLM call picks the products, allowed substitutes cover what the store lacks, and
+everything is added to the cart in one request. Items the user chose to buy elsewhere are never sent.
 
-Items are handled a few at a time: the batch is searched in separate browser tabs at once, one LLM
-call picks the products, and each product is added from the tab that already shows it. LLM calls
-(kept few for free-tier quotas): 1 to shortlist stores, 1 per batch of items to pick products, and at
-most 1 more to pick substitutes. Everything else (searching, pack counts, adding, verification) is
-deterministic.
+Kroger's cart API is add-only and can't be read back, so the report is built from what was sent, every send is
+recorded (db.cart_sends), and sending the same products again within a week needs the user's yes.
+
+LLM calls (kept few for free-tier quotas): 1 to pick products, and at most 1 more to pick substitutes.
+Everything else (searching, pack counts, prices, the report) is deterministic.
 """
 
 import asyncio
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
-from typing import Protocol
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 
@@ -27,45 +29,52 @@ from app.nutrition import validator
 from app.nutrition.maps import canonical_key
 from app.nutrition.usda import MacroLookup, UnknownIngredientError
 from app.planner.planner import StructuredLLM
-from app.shopping.instacart import Candidate, CartEntry
+from app.shopping.kroger import Candidate, KrogerClient, KrogerError
 from app.shopping.packs import packs_needed
-from app.shopping.session import Ask
-from app.shopping.verify import build_report
+from app.shopping.verify import Sent, build_report
 
-MAX_SHORTLIST = 4
-MAX_STORES = 3          # most stores one list is split across; each has its own cart, fee and minimum
 MAX_SUBSTITUTES_TRIED = 2
+RESEND_WINDOW = timedelta(days=7)
+PARALLEL_SEARCHES = 6
+
+Ask = Callable[[str, str, bytes | None], Awaitable[Any]]
 
 
 class Site(Protocol):
-    async def list_stores(self) -> list[tuple[str, str]]: ...
-    async def search(self, store: str, query: str, item: str, limit: int = 8) -> list[Candidate]: ...
-    # Optional: sites that can search several items at once expose search_batch, close_tabs and batch_size.
-    async def add(self, store: str, query: str, product_name: str, packs: int) -> float: ...
-    async def cart_lines(self, store: str) -> list[CartEntry]: ...
-    async def clear_cart(self, store: str) -> None: ...
-    delivery_zip: str | None
+    store_name: str
+
+    async def search(self, term: str, item: str, max_age_s: float = 86400) -> list[Candidate]: ...
+    async def add_to_cart(self, lines: list[tuple[str, int]]) -> None: ...
 
 
-@dataclass
-class Store:
-    slug: str
-    name: str
-    in_cart: set[str] = field(default_factory=set)   # products in a kept cart: reused, never re-picked
+class KrogerSite:
+    """The user's chosen Kroger store, for one run."""
+
+    def __init__(self, client: KrogerClient, location_id: str, store_name: str):
+        self.client, self.location_id, self.store_name = client, location_id, store_name
+
+    async def search(self, term: str, item: str, max_age_s: float = 86400) -> list[Candidate]:
+        return await self.client.search(self.location_id, term, item, max_age_s)
+
+    async def add_to_cart(self, lines: list[tuple[str, int]]) -> None:
+        await self.client.add_to_cart(lines)
+
+
+@asynccontextmanager
+async def open_kroger(spec: MealSpec):
+    if not spec.store_id:
+        raise KrogerError("Pick your Kroger store on the form first.")
+    client = KrogerClient()
+    try:
+        yield KrogerSite(client, spec.store_id, spec.store_name or "Kroger")
+    finally:
+        await client.aclose()
 
 
 @dataclass
 class Assignment:
-    store: Store
     cand: Candidate
-    query: str
-    substituted_for: str | None = None
-    added: bool = False      # already in the cart (added as soon as its batch was picked)
-
-
-class StoreShortlist(BaseModel):
-    stores: list[str] = Field(description="up to 4 store slugs, in the order to try them: best first")
-    reason: str
+    substituted_for: str | None = None   # the grocery item this product stands in for, if a substitute
 
 
 class Pick(BaseModel):
@@ -77,12 +86,6 @@ class Pick(BaseModel):
 class Picks(BaseModel):
     picks: list[Pick]
 
-
-STORE_SYSTEM = """You choose which grocery store to shop at on Instacart. Reply only with JSON.
-Pick general grocers or specialist grocers that fit the list (e.g. an Indian grocer for
-Indian staples). Avoid membership warehouse clubs (bulk sizes), pharmacies, and non-food stores.
-Order them best first: the first store is tried for the whole list, and the others are only used,
-in order, for items the earlier ones don't stock."""
 
 PICK_SYSTEM = """You match grocery items to products in a store's search results. Reply only with JSON.
 For each item choose the candidate that IS that food in a plain, ordinary form:
@@ -109,89 +112,15 @@ def _render_candidates(rows: list[tuple[str, float, list[Candidate]]]) -> str:
     return "\n\n".join(blocks)
 
 
-async def choose_stores(spec: MealSpec, grocery_list: GroceryList, site: Site, llm: StructuredLLM,
-                        emit: Emit, run_id: str | None) -> list[Store]:
-    """Shortlisted stores in the order to try them (one LLM call, no searching).
+async def search_all(site: Site, items: list[str], max_age_s: float = 86400) -> list[list[Candidate]]:
+    """Search several items at once (a few in flight at a time, to be gentle with the API)."""
+    gate = asyncio.Semaphore(PARALLEL_SEARCHES)
 
-    Other stores are only visited later, for the items the stores before them don't stock.
-    """
-    stores = await site.list_stores()
-    names = dict(stores)
-    shortlist = await llm.structured(
-        StoreShortlist, STORE_SYSTEM,
-        "Stores near the customer (slug: name):\n" + "\n".join(f"{s}: {n}" for s, n in stores)
-        + "\n\nGrocery list:\n" + "\n".join(i.name for i in grocery_list.items),
-        purpose="store", run_id=run_id, temperature=0,
-    )
-    slugs = [s for s in dict.fromkeys(shortlist.stores) if s in names][:MAX_SHORTLIST] or [stores[0][0]]
-    return [Store(s, names[s]) for s in slugs]
+    async def one(name: str) -> list[Candidate]:
+        async with gate:
+            return await site.search(search_query(name), name, max_age_s=max_age_s)
 
-
-async def _open_store(store: Store, first: bool, *, site: Site, spec: MealSpec, ask: Ask, emit: Emit,
-                      rid: str, notes: list[str]) -> None:
-    """Look at a store's cart before using it, and ask before emptying it."""
-    existing = await site.cart_lines(store.slug)
-    if first and site.delivery_zip and site.delivery_zip != spec.zip_code:
-        warning = (f"Instacart is set to deliver to {site.delivery_zip}, not your ZIP {spec.zip_code}. Stores and "
-                   f"prices are for {site.delivery_zip}. To shop for {spec.zip_code}, change the delivery address "
-                   "in Instacart and run again.")
-        notes.append(warning)
-        await emit(events.progress(rid, "shop", warning))
-    if not existing:
-        return
-    answer = await ask("cart_clear_approval",
-                       f"Your {store.name} cart already has {len(existing)} item(s): "
-                       f"{', '.join(e.name for e in existing[:5])}. Clear it first? (clear/keep)", None)
-    if answer.strip().lower().startswith("clear"):
-        await site.clear_cart(store.slug)
-        await emit(events.progress(rid, "shop", f"Cleared the existing {store.name} cart"))
-    else:
-        store.in_cart = {e.name for e in existing}
-        notes.append(f"Kept {len(existing)} item(s) already in your {store.name} cart")
-
-
-Commit = Callable[[list[tuple[GroceryItem, "Assignment"]]], Awaitable[None]]
-
-
-async def _search_many(site: Site, store: str, items: list[GroceryItem]) -> list[list[Candidate]]:
-    """Search a batch: all at once in separate tabs when the site can, else one by one."""
-    requests = [(search_query(i.name), i.name) for i in items]
-    if hasattr(site, "search_batch"):
-        return await site.search_batch(store, requests)
-    return [await site.search(store, query, name) for query, name in requests]
-
-
-async def _match_at(store: Store, items: list[GroceryItem], *, site: Site, llm: StructuredLLM,
-                    run_id: str | None, commit: Commit) -> tuple[dict[str, Assignment], list[GroceryItem]]:
-    """Search one store for these items, a batch at a time; each batch's products are picked (one LLM
-    call) and handed to `commit` to add before the next batch starts.
-
-    A product already in a kept cart is reused for its item, so a re-run never adds a
-    second, different product.
-    """
-    size = getattr(site, "batch_size", None) or max(len(items), 1)
-    got: dict[str, Assignment] = {}
-    missing: list[GroceryItem] = []
-    for start in range(0, len(items), size):
-        batch = items[start : start + size]
-        found = list(zip(batch, await _search_many(site, store.slug, batch)))
-        reused = {i.name: next(c.index for c in cands if c.name in store.in_cart)
-                  for i, cands in found if any(c.name in store.in_cart for c in cands)}
-        asked = await _pick(llm, [(i.name, i.total_grams, c) for i, c in found if c and i.name not in reused],
-                            "pick", run_id)
-        picks = asked | reused  # what's already in the cart wins, even if the LLM answered for it
-        batch_got: list[tuple[GroceryItem, Assignment]] = []
-        for item, cands in found:
-            idx = picks.get(item.name)
-            if idx is not None and 0 <= idx < len(cands) and cands[idx].in_stock:
-                a = Assignment(store, cands[idx], search_query(item.name))
-                got[item.name] = a
-                batch_got.append((item, a))
-            else:
-                missing.append(item)
-        if batch_got:
-            await commit(batch_got)
-    return got, missing
+    return list(await asyncio.gather(*(one(n) for n in items)))
 
 
 async def _substitution_ok(spec: MealSpec, plan: MealPlan, original: str, substitute: str,
@@ -211,118 +140,108 @@ async def _substitution_ok(spec: MealSpec, plan: MealPlan, original: str, substi
     return result.passed, "; ".join(result.deltas[:3])
 
 
+def _usable(picks: dict[str, int | None], key: str, cands: list[Candidate]) -> Candidate | None:
+    idx = picks.get(key)
+    if idx is None or not (0 <= idx < len(cands)) or not cands[idx].in_stock or not cands[idx].upc:
+        return None
+    return cands[idx]
+
+
 async def fill_cart(spec: MealSpec, plan: MealPlan, grocery_list: GroceryList, *, site: Site,
                     llm: StructuredLLM, lookup: MacroLookup, ask: Ask, emit: Emit,
-                    run_id: str | None = None) -> tuple[CartReport, bool]:
-    """Returns the verified report and whether every item is covered (cart_ready)."""
-    try:
-        return await _fill_cart(spec, plan, grocery_list, site=site, llm=llm, lookup=lookup, ask=ask, emit=emit,
-                                run_id=run_id)
-    finally:
-        close = getattr(site, "close_tabs", None)
-        if close:
-            await close()
-
-
-async def _fill_cart(spec: MealSpec, plan: MealPlan, grocery_list: GroceryList, *, site: Site,
-                     llm: StructuredLLM, lookup: MacroLookup, ask: Ask, emit: Emit,
-                     run_id: str | None) -> tuple[CartReport, bool]:
+                    run_id: str | None = None, elsewhere: Callable[[str], bool] | None = None,
+                    ) -> tuple[CartReport, bool]:
+    """Returns the report and whether every item to buy at Kroger was sent (cart_ready)."""
     rid = run_id or ""
     notes: list[str] = []
-    ranked = await choose_stores(spec, grocery_list, site, llm, emit, run_id)
-    items_by_name = {i.name: i for i in grocery_list.items}
+    store = site.store_name
+    is_elsewhere = elsewhere or (lambda _: False)
+    to_buy = [i for i in grocery_list.items if not is_elsewhere(i.name)]
+    buy_elsewhere = [i.name for i in grocery_list.items if is_elsewhere(i.name)]
+    await emit(events.progress(rid, "shop", f"Shopping at {store}"))
 
-    async def add_one(item: GroceryItem, a: Assignment) -> None:
-        """Add one product, with pack counts from Python arithmetic. A product Instacart won't let us add is
-        noted on the cart; anything else (e.g. a human check) stops the run."""
-        cand = a.cand
-        packs = packs_needed(item.total_grams, cand.pack_grams) if cand.pack_grams else 1
-        if not cand.pack_grams:
-            notes.append(f"Could not read the size of {cand.name}; added 1, check the amount")
-        try:
-            qty = await site.add(a.store.slug, a.query, cand.name, packs)
-        except LookupError as e:
-            notes.append(str(e))
-            return
-        a.added = True
-        price = f" — ${cand.price * qty:.2f}" if cand.price else ""
-        verb = "Already in cart" if cand.name in a.store.in_cart else "Added"
-        await emit(events.progress(rid, "shop", f"{verb} at {a.store.name}: {cand.name} ({cand.size}) × {qty:g}{price}"))
-        if cand.price and cand.pack_grams:
-            await db.record_price(spec.user_id, canonical_key(item.name), cand.name, cand.pack_grams, cand.price)
-
-    async def commit(batch: list[tuple[GroceryItem, Assignment]]) -> None:
-        """Add a batch's products together (each from its own tab); one failure doesn't stop the others."""
-        results = await asyncio.gather(*(add_one(item, a) for item, a in batch), return_exceptions=True)
-        for r in results:
-            if isinstance(r, BaseException):
-                raise r
-
-    # 1. The first store gets the whole list; what it lacks goes to the next store, up to MAX_STORES.
+    # 1. Search every item at the store, then one LLM call picks the products.
+    found = list(zip(to_buy, await search_all(site, [i.name for i in to_buy])))
+    picks = await _pick(llm, [(i.name, i.total_grams, c) for i, c in found if c], "pick", run_id)
     assigned: dict[str, Assignment] = {}
-    opened: list[Store] = []
-    remaining = list(grocery_list.items)
-    for n, store in enumerate(ranked):
-        if not remaining or len({a.store.slug for a in assigned.values()}) >= MAX_STORES:
-            break
-        if n == 0:
-            await emit(events.progress(rid, "shop", f"Shopping at {store.name}"))
+    missing: list[GroceryItem] = []
+    for item, cands in found:
+        cand = _usable(picks, item.name, cands)
+        if cand:
+            assigned[item.name] = Assignment(cand)
         else:
-            await emit(events.progress(rid, "shop", f"Not found yet: {', '.join(i.name for i in remaining)}. "
-                                                    f"Looking at {store.name}"))
-        await _open_store(store, n == 0, site=site, spec=spec, ask=ask, emit=emit, rid=rid, notes=notes)
-        opened.append(store)
-        got, remaining = await _match_at(store, remaining, site=site, llm=llm, run_id=run_id, commit=commit)
-        assigned |= got
-        if n > 0 and got:
-            await emit(events.progress(rid, "shop", f"{store.name} has {', '.join(got)}"))
+            missing.append(item)
 
-    # 2. Substitutes only for what no store had: search, one LLM call, then re-validate macros.
+    # 2. Substitutes only for what the store lacks: search, one LLM call, then re-validate macros.
     sub_rows = []
-    for item in remaining:
-        for sub in item.substitutes[:MAX_SUBSTITUTES_TRIED]:
-            for store in opened:
-                cands = await site.search(store.slug, search_query(sub), sub)
-                if cands:
-                    sub_rows.append((item, sub, store, cands))
+    for item in missing:
+        subs = item.substitutes[:MAX_SUBSTITUTES_TRIED]
+        for sub, cands in zip(subs, await search_all(site, subs)):
+            if cands:
+                sub_rows.append((item, sub, cands))
     if sub_rows:
-        # The LLM judges each candidate against the substitute food, e.g. "masoor_dal".
-        sub_picks = await _pick(llm, [(f"{i.name} -> {s} @ {st.slug}", i.total_grams, c)
-                                      for i, s, st, c in sub_rows], "substitute", run_id)
-        for item, sub, store, cands in sub_rows:
-            idx = sub_picks.get(f"{item.name} -> {sub} @ {store.slug}")
-            if item.name in assigned or idx is None or not (0 <= idx < len(cands)) or not cands[idx].in_stock:
+        sub_picks = await _pick(llm, [(f"{i.name} -> {s}", i.total_grams, c) for i, s, c in sub_rows],
+                                "substitute", run_id)
+        for item, sub, cands in sub_rows:
+            cand = _usable(sub_picks, f"{item.name} -> {sub}", cands)
+            if item.name in assigned or cand is None:
                 continue
             ok, why = await _substitution_ok(spec, plan, item.name, sub, lookup)
             if not ok:
                 answer = await ask("substitution_approval",
-                                   f"No store has {item.name}. Use {cands[idx].name} ({sub}) from {store.name} "
-                                   f"instead? It breaks the plan's checks: {why}. (yes/no)", None)
-                if not answer.strip().lower().startswith("y"):
+                                   f"{store} doesn't have {item.name}. Use {cand.name} ({sub}) instead? "
+                                   f"It breaks the plan's checks: {why}. (yes/no)", None)
+                if not str(answer).strip().lower().startswith("y"):
                     continue
-            assigned[item.name] = Assignment(store, cands[idx], search_query(sub), item.name)
-            notes.append(f"Substituted {sub} for {item.name}: {cands[idx].name} ({store.name})")
-    searched = ", ".join(s.name for s in opened)
-    for item in grocery_list.items:
+            assigned[item.name] = Assignment(cand, item.name)
+            notes.append(f"Substituted {sub} for {item.name}: {cand.name}")
+    for item in to_buy:
         if item.name not in assigned:
-            notes.append(f"Not found at {searched}: {item.name}")
+            notes.append(f"Not found at {store}: {item.name}")
 
-    used = [s for s in opened if any(a.store is s for a in assigned.values())]
-    if len(used) > 1:
-        notes.insert(0, f"Your list is split across {len(used)} stores ({', '.join(s.name for s in used)}). "
-                        "Each is a separate Instacart cart with its own delivery fee and minimum order.")
+    # 3. Pack counts (Python arithmetic), then catch a second send of the same products.
+    items_by_name = {i.name: i for i in to_buy}
+    order: list[tuple[str, Assignment, int]] = []
+    for name, a in assigned.items():
+        c = a.cand
+        packs = packs_needed(items_by_name[name].total_grams, c.pack_grams) if c.pack_grams else 1
+        if not c.pack_grams:
+            notes.append(f"Could not read the size of {c.name}; added 1, check the amount")
+        if c.sold_by == "WEIGHT":
+            notes.append(f"{c.name} is sold by weight; check the amount in your Kroger cart")
+        order.append((name, a, packs))
 
-    # 3. Substitutes are the only products not added yet (the rest went in as their batches were picked).
-    for item in grocery_list.items:
-        a = assigned.get(item.name)
-        if a is not None and not a.added:
-            await add_one(items_by_name[item.name], a)
+    since = (datetime.now(timezone.utc) - RESEND_WINDOW).isoformat()
+    earlier = {s["upc"]: s for s in await db.recent_cart_sends(spec.user_id, since) if s["run_id"] != run_id}
+    repeats = [(n, a, p) for n, a, p in order if a.cand.upc in earlier]
+    if repeats:
+        when = min(earlier[a.cand.upc]["sent_at"][:10] for _, a, _ in repeats)
+        answer = await ask(
+            "resend_approval",
+            f"{len(repeats)} of these products were already sent to your Kroger cart (since {when}): "
+            f"{', '.join(a.cand.name for _, a, _ in repeats[:5])}. Kroger can't remove items, so sending again "
+            "adds more. Send them again? (yes = send all, no = skip those)", None)
+        if not str(answer).strip().lower().startswith("y"):
+            skipped = {id(a) for _, a, _ in repeats}
+            order = [o for o in order if id(o[1]) not in skipped]
+            notes.append(f"Skipped {len(repeats)} item(s) already sent to your Kroger cart")
 
-    # 4. Verify against the grocery list, from each cart as Instacart shows it.
-    carts = {s.name: await site.cart_lines(s.slug) for s in (used or opened[:1])}
-    picked = {name: (a.store.name, a.cand.name, a.cand.pack_grams or 0.0, a.substituted_for)
-              for name, a in assigned.items()}
-    return build_report(grocery_list, carts, picked, spec.budget_weekly_usd, notes)
+    # 4. One request adds everything. Add-only: what was sent is the record.
+    sent: dict[str, Sent] = {}
+    if order:
+        await site.add_to_cart([(a.cand.upc, p) for _, a, p in order])
+        await db.record_cart_sends(rid, spec.user_id, [(n, a.cand.upc, a.cand.name, p) for n, a, p in order])
+        for name, a, packs in order:
+            c = a.cand
+            sent[name] = Sent(c.name, c.size, c.pack_grams or 0.0, packs, c.price or 0.0, a.substituted_for)
+            price = f" — ${c.price * packs:.2f}" if c.price else ""
+            await emit(events.progress(rid, "shop", f"Added at {store}: {c.name} ({c.size}) × {packs}{price}"))
+            if c.price and c.pack_grams:
+                await db.record_price(spec.user_id, canonical_key(name), c.name, c.pack_grams, c.price)
+    if buy_elsewhere:
+        notes.append(f"Buy elsewhere (not sent to Kroger): {', '.join(buy_elsewhere)}")
+    skipped_names = {n for n, _, _ in repeats} - set(sent)
+    return build_report(to_buy, sent, store, spec.budget_weekly_usd, notes, buy_elsewhere, skipped_names)
 
 
 def _resolve(label: str, keys: list[str]) -> str | None:

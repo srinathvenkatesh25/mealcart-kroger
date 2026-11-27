@@ -10,12 +10,9 @@ SNACK_SLOTS: frozenset[str] = frozenset({"mid_morning", "evening"})
 RunStatus = Literal["running", "awaiting_hitl", "cart_ready", "needs_attention", "failed"]
 HitlKind = Literal[
     "plan_approval",
-    "login_email",
-    "login_password",
-    "email_code",
-    "captcha",
+    "cuisine_gap",            # the store lacks staples of a chosen cuisine: substitute, buy elsewhere, or mix
     "substitution_approval",
-    "cart_clear_approval",
+    "resend_approval",        # these products were already sent to the Kroger cart; send again?
 ]
 
 
@@ -32,7 +29,11 @@ class MealSpec(BaseModel):
     macros: MacroTargets
     cuisines: list[str] = []
     budget_weekly_usd: float | None = None
-    zip_code: str = Field(pattern=r"^\d{5}$", description="US ZIP; checked against Instacart's delivery address")
+    zip_code: str = Field(pattern=r"^\d{5}$", description="US ZIP; used to find Kroger stores nearby")
+    # The Kroger store to plan and shop for: it must be the store selected in the user's Kroger account,
+    # because Kroger's cart API adds to that store and takes no store of its own.
+    store_id: str | None = None
+    store_name: str = ""
     include_snacks: bool = True
     allergies: list[str] = []
     dietary_restrictions: list[str] = []
@@ -115,6 +116,8 @@ class CartReport(BaseModel):
     currency: str = "USD"
     over_budget_by_usd: float | None = None
     notes: list[str] = []
+    buy_elsewhere: list[str] = []     # items the user chose to buy at another shop; never sent to Kroger
+    cart_url: str = ""                # where to check the cart: Kroger's cart API can't be read back
 
 
 class ValidationResult(BaseModel):
@@ -131,3 +134,5 @@ class NLRunRequest(BaseModel):
     """Free-text alternative to posting a MealSpec; parsed by intake/intake.py."""
 
     text: str = Field(min_length=1)
+    store_id: str | None = None
+    store_name: str = ""

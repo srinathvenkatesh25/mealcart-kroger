@@ -1,0 +1,150 @@
+{
+ "_note": "Captured from Kroger's production Products API (Kroger - Mt Zion, 2026-11-27): a search for paneer returns a ready meal and pans.",
+ "data": [
+  {
+   "productId": "0004227200059",
+   "upc": "0004227200059",
+   "brand": "Amy's",
+   "description": "Amy's\u00ae Indian Palak Paneer Frozen Meal",
+   "categories": [
+    "Natural & Organic"
+   ],
+   "items": [
+    {
+     "itemId": "0004227200059",
+     "inventory": {
+      "stockLevel": "TEMPORARILY_OUT_OF_STOCK"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 6.29,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-11-21T12:22:42.815Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "10 oz",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0007675304010",
+   "upc": "0007675304010",
+   "brand": "GoodCook\u00ae",
+   "description": "Good Cook Non Stick Bake n Roast Pan",
+   "categories": [
+    "Valentine's Day",
+    "Kitchen"
+   ],
+   "items": [
+    {
+     "itemId": "0007675304010",
+     "inventory": {
+      "stockLevel": "HIGH"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 9.99,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-11-21T12:22:42.671Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "13in x 9 in / 1 ea",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0007675306118",
+   "upc": "0007675306118",
+   "brand": "GoodCook\u00ae",
+   "description": "Goodcook\u00ae Everyday Nonstick Fry Pan",
+   "categories": [
+    "Kitchen"
+   ],
+   "items": [
+    {
+     "itemId": "0007675306118",
+     "inventory": {
+      "stockLevel": "HIGH"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 13.99,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-06-29T11:31:15.449Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "10 in",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0007675306117",
+   "upc": "0007675306117",
+   "brand": "GoodCook\u00ae",
+   "description": "GoodCook\u00ae Everyday Nonstick Fry Pan",
+   "categories": [
+    "Kitchen"
+   ],
+   "items": [
+    {
+     "itemId": "0007675306117",
+     "inventory": {
+      "stockLevel": "HIGH"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 9.99,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-06-08T13:09:07.402Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "7.6 in",
+     "soldBy": "UNIT"
+    }
+   ]
+  }
+ ]
+}

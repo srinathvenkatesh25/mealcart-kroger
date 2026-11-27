@@ -1,6 +1,6 @@
 """Store pack sizes ↔ grams. The LLM never does this arithmetic.
 
-parse_size() reads Instacart-style size text ("1.5 lb", "32 fl oz", "12 ct",
+parse_size() reads store size text ("1.5 lb", "32 fl oz", "12 ct",
 "each", "2 x 8 oz") into grams for one pack; packs_needed() rounds up; and
 target_qty() renders a week's grams as something a shopper would buy.
 """

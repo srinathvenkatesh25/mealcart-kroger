@@ -8,7 +8,7 @@ const plexMono = IBM_Plex_Mono({ variable: "--font-mono", subsets: ["latin"], we
 
 export const metadata: Metadata = {
   title: "MealCart",
-  description: "Plan a macro-accurate week of meals and fill your Instacart cart.",
+  description: "Plan a macro-accurate week of meals around your Kroger store and fill your Kroger cart.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

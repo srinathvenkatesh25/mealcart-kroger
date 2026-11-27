@@ -1,0 +1,9 @@
+{
+  "_note": "Shaped like Kroger's documented Locations API response; replace with a captured response (plan step 0).",
+  "data": [
+    {"locationId": "01400943", "chain": "KROGER", "name": "Kroger - Champaign",
+     "address": {"addressLine1": "2021 S Neil St", "city": "Champaign", "state": "IL", "zipCode": "61820"}},
+    {"locationId": "01400376", "chain": "KROGER", "name": "Kroger - Urbana",
+     "address": {"addressLine1": "1903 E Philo Rd", "city": "Urbana", "state": "IL", "zipCode": "61802"}}
+  ]
+}

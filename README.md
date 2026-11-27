@@ -3,8 +3,9 @@
 **A week of meals that hits your calorie and protein targets, turned into a grocery cart you only
 have to check out.**
 
-MealCart plans seven days of meals, checks every day against USDA nutrition data, and fills your
-Instacart cart. It stops at a filled, verified cart; **you always check out yourself.**
+MealCart plans seven days of meals around what your Kroger store sells, checks every day against USDA
+nutrition data, and adds the groceries to your Kroger cart through Kroger's public API. **You always
+check out yourself.**
 
 | | |
 |---|---|
@@ -23,8 +24,8 @@ Instacart cart. It stops at a filled, verified cart; **you always check out your
 | | |
 |---|---|
 | **Owner** | Srinath Venkatesh |
-| **Status** | v1 shipped (single-user, local). The roadmap is below. |
-| **Last updated** | October 2026 |
+| **Status** | v2: Kroger's public API replaces Instacart browser automation (single-user, local). The roadmap is below. |
+| **Last updated** | November 2026 |
 
 ### At a glance
 
@@ -32,9 +33,9 @@ Instacart cart. It stops at a filled, verified cart; **you always check out your
 |---|---|
 | **Problem** | Eating to a calorie and protein target means planning meals, sizing portions, building a list, and shopping: four tools and a lot of arithmetic. General-purpose AI can draft a plan but can't be trusted with the numbers. |
 | **Users** | Busy people who want a realistic plan, budget-conscious shoppers, and people easing into healthier eating |
-| **What v1 does** | Plans 7 days in one AI call. Sizes every portion with a solver. Checks the plan against USDA data and the user's rules. Builds one consolidated list. Waits for approval. Fills the Instacart cart. Reads the cart back to check it. |
-| **Results on a sample week** | Every day within ±5% of 1,850 kcal and ±10 g of 80 g protein. A 14-item cart at $54.50 against an $80 budget, 14 of 14 items covered. 4 AI calls. $0 in AI cost. |
-| **Never** | Checks out, pays, or stores sign-in codes |
+| **What v2 does** | Checks the cuisine's staples at the user's Kroger store before planning. Plans 7 days in one AI call. Sizes every portion with a solver. Checks the plan against USDA data, the user's rules and what the store sells. Prices the list with real Kroger prices. Waits for approval. Adds everything to the Kroger cart in one request. |
+| **Results on a sample week (v1, Instacart)** | Every day within ±5% of 1,850 kcal and ±10 g of 80 g protein. A 14-item cart at $54.50 against an $80 budget, 14 of 14 items covered. 4 AI calls. $0 in AI cost. v2 results will replace these after the first live Kroger runs. |
+| **Never** | Checks out, pays, automates a retailer's website, or shows sign-in tokens to anyone |
 
 ---
 
@@ -97,8 +98,8 @@ Three personas, each with a different reason to use MealCart and a different way
 | J1 | **Set targets → plan.** Calories, protein, ZIP, budget, cuisines, dislikes, time limit, equipment, pantry; or describe the week in a sentence. | Planner | A checked 7-day plan in about a minute, with live progress |
 | J2 | **Review and question.** Each day is shown as a nutrition label; every meal shows its calories and protein, and opens to per-ingredient numbers. Swap a meal by saying why. Untick what you already have. | Dieter, Planner | A plan the person understands and has adjusted |
 | J3 | **Approve.** Item count and estimated cost against the budget. Fill the cart, swap again, or cancel. | Shopper | Nothing is bought without an explicit yes |
-| J4 | **Shop.** A hidden browser opens the best-fit store, picks products three items at a time, sizes packs and adds them. It pauses for the sign-in code, an existing cart, or a substitute that breaks the plan. | Shopper | A filled cart, across up to 3 stores if needed |
-| J5 | **Verify and hand off.** The cart is read back and compared item by item with the list. Then open Instacart and check out. | Shopper | The person pays, knowing the cart matches the plan |
+| J4 | **Shop.** Every item is searched at the user's Kroger store; one AI call picks the products; Python sizes the packs; everything is added to the Kroger cart in one request. It pauses for a substitute that breaks the plan, or before sending the same products twice. | Shopper | A filled Kroger cart |
+| J5 | **Check and hand off.** The review shows exactly what was sent, item by item against the list (Kroger's API can't read a cart back). Then open the Kroger cart and check out. | Shopper | The person pays, knowing what was sent and why |
 
 <p>
 <img src="docs/images/week.png" alt="Three days as nutrition labels; Monday dinner opened to show per-ingredient numbers and a USDA explanation" width="49%">
@@ -147,9 +148,9 @@ next version to.
 | Calorie and protein targets | Every day within ±5% kcal and ±10 g protein, or the day goes to repair with a specific reason | Shipped |
 | Rules are enforced, not just requested | Allergies, restrictions, dislikes, time limit, equipment, steps and variety are checked in code after the AI plans | Shipped |
 | Approval gate | Nothing touches the store until the person approves the plan and list; the pause survives a restart | Shipped |
-| Cart verification | The cart is read back and every list item compared; "ready" only when all are covered | Shipped |
-| No checkout | No code path reaches checkout; the browser blocks checkout and payment pages | Shipped |
-| Secrets never stored | Sign-in codes pass straight through and are never written to disk or logs | Shipped |
+| Cart record | Every send is recorded and compared with the list; "ready" only when all items were sent with enough grams; a repeat send needs a yes | Shipped (v2) |
+| No checkout | The app calls only Kroger's search, locations, sign-in and cart-add endpoints; Kroger's public API has no ordering endpoint | Shipped |
+| Secrets never stored | The user signs in on Kroger's page; tokens live in a private file, never in the database, logs or the page | Shipped (v2) |
 
 **P1 (should have)**
 
@@ -158,8 +159,8 @@ next version to.
 | Swap a meal | One AI call replaces it; only that day is re-sized and re-checked; the person approves again | Shipped |
 | Edit the list | Untick items you have; the count and estimate update; the approved list is the one shopped | Shipped |
 | Pantry | Pantry items are never bought | Shipped |
-| Multi-store | Items the best store lacks are bought at the next stores, up to 3 | Shipped |
-| ZIP check | Warns if Instacart delivers somewhere other than the user's ZIP | Shipped |
+| Store-aware planning | The cuisine's staples are checked at the user's store before planning; missing core staples prompt a choice (substitute, buy elsewhere, mix cuisines); items the store doesn't sell are replanned before approval | Shipped (v2) |
+| Real prices before approval | The list is priced with the store's Kroger prices, so the budget check happens before anything is added | Shipped (v2) |
 | Transparent failures | Model switches, human checks and missing items are explained in plain language | Shipped |
 
 **P2 (next)**
@@ -183,16 +184,16 @@ next version to.
 
 ```mermaid
 flowchart LR
-    A[Targets and rules] --> B[AI plans the week<br/>one call]
+    A[Targets and rules] --> S[Store check<br/>cuisine staples at Kroger] --> B[AI plans the week<br/>one call]
     B --> C[Solver sizes portions<br/>USDA data]
     C --> D{Validator}
     D -- fails --> E[AI repairs failing days<br/>max 3 rounds] --> C
     D -- passes --> F[One grocery list<br/>pantry removed, packs sized]
     F --> G{{Person approves}}
     G -- swap a meal --> B
-    G -- approve --> H[Browser fills the cart<br/>AI picks from real results]
-    H --> I[Cart read back and verified]
-    I --> J{{Person checks out on Instacart}}
+    G -- approve --> H[Kroger API: search, AI picks,<br/>one cart add]
+    H --> I[Report of what was sent]
+    I --> J{{Person checks out on Kroger}}
 ```
 
 **Division of labour.**
@@ -201,7 +202,7 @@ flowchart LR
 - The person makes every decision that spends money or changes what they eat.
 
 **Stack:** Python and FastAPI; LangGraph for the run, with checkpointed pauses; SciPy for portion
-sizing; USDA FoodData Central; Playwright driving Chrome; Next.js for the page; free Gemini and Groq
+sizing; USDA FoodData Central; Kroger's public API (OAuth2 sign-in, product search, cart add); Next.js for the page; free Gemini and Groq
 models. The full diagram is in [docs/architecture.html](docs/architecture.html), and the code layout is in [AGENTS.md](AGENTS.md).
 
 ## 8. Key decisions and tradeoffs
@@ -212,12 +213,11 @@ models. The full diagram is in [docs/architecture.html](docs/architecture.html),
 | **Which nutrients are targets** | All macros, or calories and protein | Calories and protein are gated; carbs and fat are shown | Less control for macro-focused users. Two targets can be hit exactly on the first pass; four rarely can. |
 | **Where the human decides** | Fully automatic, approval at the end, or approval before spending | A gate before any shopping, plus pauses for risky substitutes and an existing cart; checkout always manual | One more click, in exchange for zero chance of an unwanted purchase. |
 | **When the cart is built** | Update the cart live as meals change, or build it once the plan is final | Build only after approval; a swap sends the plan back for re-approval | No live cart preview. In exchange, no half-updated carts and no wasted store actions. |
-| **How the browser is driven** | A general browser agent, or fixed steps with AI choices | Fixed Playwright steps; the AI only chooses among scraped results | Breaks when the site changes; mitigated by keeping all selectors in one tested file. In exchange: deterministic, cheap, debuggable, and checkout is unreachable. |
+| **Which retailer, and how** | Automate Instacart's website (v1), a Chrome extension, Instacart's shopping-list link, or Kroger's public API | Kroger's public API (v2) | v1 drove Instacart with Playwright, which Instacart's terms don't authorise for automated systems, and it needed Chrome set up on every machine. A browser extension is more transparent but still unauthorised automation. Instacart's official API only creates a link: no cart fill. Kroger's API is authorised, self-serve and can add to a cart, but it is add-only (no read-back), Kroger-family stores only, and has per-app daily limits. |
 | **Which models** | The strongest paid model, or free tiers | Free tiers (Gemini, then Groq) with a fallback chain | The best model in my evals wasn't free. The architecture moves every measurable task into code, so a weaker model is enough. |
 | **How often to call the AI** | Per day, or per week | One call for the whole week, split automatically if a provider rejects the size | Bigger requests, and some providers cap request size. In exchange, a plan uses 1 request instead of 6 against a quota of about 20 a day. |
-| **Browser visibility** | Visible window, or hidden | Hidden by default; a window opens only for sign-in | A hidden browser can't pass a CAPTCHA, so the run stops with an explanation rather than misreporting items. |
-| **How many stores** | One store, or many | Up to 3, tried in order: only items the first store lacks go to the next | Each store is a separate cart with its own fees. In exchange, near-complete coverage. |
-| **ZIP code** | Change Instacart's address, or check it | Check and warn, never change | The user fixes a mismatch themselves; MealCart never edits their account. |
+| **Cuisine vs store stock** | Plan freely and repair missing items, or check the store first | Check the cuisine's staples before planning, plus a per-item check before approval | A few cached searches before planning. In exchange, the person learns about gaps (paneer, toor dal) up front and approves a week they can actually buy. |
+| **How many stores** | One store, or many | One: the store selected in the user's Kroger account | Kroger's cart API adds to that store only. Items it lacks are substituted, replanned, or listed to buy elsewhere. |
 | **Cooking times** | Trust the AI's estimate, or apply floors | Conservative minimums for slow foods (raw rice and chicken ≥ 15 min, dried beans ≥ 50) | Some times are cautious. In exchange, no "5-minute" pulao. |
 
 ## 9. Decision rights

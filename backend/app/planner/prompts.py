@@ -77,8 +77,10 @@ def exclusion_lines(spec: MealSpec) -> str:
     return "\n".join(lines) if lines else "  (nothing)"
 
 
-def planner_system(spec: MealSpec) -> str:
-    return PLANNER_SYSTEM.format(
+def planner_system(spec: MealSpec, store=None) -> str:
+    """`store` (a StoreContext) adds what the user's store sells and doesn't."""
+    from app.shopping.inventory import prompt_block
+    text = PLANNER_SYSTEM.format(
         exclusions=exclusion_lines(spec),
         max_prep=spec.max_prep_minutes,
         equipment=", ".join(spec.equipment),
@@ -93,6 +95,8 @@ def planner_system(spec: MealSpec) -> str:
         budget=(f"Weekly grocery budget about ${spec.budget_weekly_usd:.0f}: favour inexpensive staples."
                 if spec.budget_weekly_usd else ""),
     )
+    block = prompt_block(store)
+    return f"{text}\n\n{block}" if block else text
 
 
 def planner_user(days: list[str], earlier: list[DayPlan]) -> str:

@@ -87,11 +87,49 @@ solve → validate → consolidate and asks you again.
 
 ## 6b. Not built, on purpose
 
-- The official Instacart Developer API "shopping list link" as a no-browser fallback, and a
-  computer-use fallback for single items. Both are optional and need extra keys or approval.
+- Hosting for many users and learning preferences over time: planned as the next phases (accounts,
+  encrypted per-user Kroger tokens, a paid AI key with per-user limits, Kroger's consent for volume).
 - Access from a phone or another device (needs a login step before the server is exposed).
 
-## 7. Running it
+## 7. v2: from Instacart automation to Kroger's public API
 
-See [RUNNING.md](../RUNNING.md): setup, the two commands to run, a five-minute demo script, and a
-troubleshooting table for every failure above.
+**Why.** v1 drove Instacart's website with Playwright. Instacart's terms do not authorise automated systems
+("bots, scripts, … agentic browsers … AI-powered systems") on a user's account without permission, and v1
+needed Chrome and a saved sign-in on every machine. Instacart's own Developer Platform can only create a
+shopping-list link, not fill a cart. Kroger publishes a self-serve public API where the user signs in on
+Kroger's page (OAuth2) and the app may search products and add to that user's cart.
+
+**What changed.**
+- `shopping/kroger.py` is the only module that knows Kroger: sign-in tokens (kept in a private file),
+  store locations, product search (cached per store and term), and one batched cart add.
+- The store shapes the plan: `inventory` checks the cuisine's staples (`shopping/cuisines.yaml`) before
+  planning, and `cuisine_gap` asks the user what to do if core ones are missing (substitute, buy elsewhere,
+  or mix in cuisines the store fully stocks). The planner is told what the store sells and doesn't, and the
+  validator rejects ingredients the store is known not to sell.
+- `stock_check` searches every grocery item before approval: real Kroger prices for the budget check, and
+  items the store doesn't sell go back to the repair loop.
+- The shopper is one store, one AI pick call, one cart add. Removed: Playwright, the Chrome profile, the
+  login, CAPTCHA and cart-clearing pauses, multi-store shopping, and the checkout guard (Kroger's public API
+  has no ordering endpoint).
+
+**Trade-offs accepted.**
+- Kroger's cart API is add-only and can't be read back. The report shows what was sent; every send is
+  recorded, and sending the same products again within a week needs a yes.
+- Items go to the store selected in the user's Kroger account, so the user must pick that same store.
+- Kroger-family stores only; per-app daily limits (products 10,000, cart 5,000), shared by all users once
+  hosted; fulfilment flags are "approved for", not "in stock".
+- Kroger's FAQ says products carry no nutrition data, but live results do include nutrition and allergen
+  fields. USDA stays the one nutrition source; the allergen fields are a candidate for checking allergens on
+  the exact product, a Checkpoint 2 feature that v1 couldn't do.
+
+**Verified so far.** 251 automated tests with a mocked Kroger API, a fake store and a scripted AI, plus
+TypeScript and lint checks. A read-only check against Kroger's production API (2026-11-27) confirmed the app
+token, store search and product search, and its responses are now test fixtures. It also found that the
+Kroger-family store nearest Champaign (a Ruler Foods) has no searchable catalog, and that a paneer search
+returns a ready meal and pans; both are now handled. **Not yet verified live:** the Kroger sign-in and a cart
+add, and how per-pound produce quantities behave in the cart.
+
+## 8. Running it
+
+See [RUNNING.md](../RUNNING.md): setup, registering the Kroger app, the two commands to run, an end-to-end
+walkthrough, and a troubleshooting table.

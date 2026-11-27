@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { CookingSkill, EffortLevel, MealSpec } from "@/lib/types";
+import KrogerConnect from "./KrogerConnect";
 
 const SPEC_KEY = "mealcart.lastSpec";
 
@@ -11,6 +12,8 @@ export const DEFAULT_SPEC: MealSpec = {
   cuisines: ["Indian"],
   budget_weekly_usd: 60,
   zip_code: "",
+  store_id: null,
+  store_name: "",
   include_snacks: true,
   allergies: [],
   dietary_restrictions: [],
@@ -45,7 +48,7 @@ function loadSpec(): MealSpec {
 interface Props {
   busy: boolean;
   error: string | null;
-  onSubmit: (body: MealSpec | { text: string }) => void;
+  onSubmit: (body: MealSpec | { text: string; store_id: string | null; store_name: string }) => void;
 }
 
 export default function SpecForm({ busy, error, onSubmit }: Props) {
@@ -65,7 +68,7 @@ export default function SpecForm({ busy, error, onSubmit }: Props) {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (mode === "words") return onSubmit({ text: words });
+    if (mode === "words") return onSubmit({ text: words, store_id: spec.store_id, store_name: spec.store_name });
     const full: MealSpec = {
       ...spec,
       cuisines: toList(text.cuisines), dislikes: toList(text.dislikes),
@@ -132,7 +135,7 @@ export default function SpecForm({ busy, error, onSubmit }: Props) {
               <input inputMode="numeric" pattern="[0-9]{5}" maxLength={5} required value={spec.zip_code}
                 placeholder="5 digits" autoComplete="postal-code" title="A 5-digit US ZIP code"
                 onChange={(e) => set("zip_code", e.target.value.replace(/\D/g, ""))} />
-              <small>We check Instacart delivers here.</small>
+              <small>Used to find Kroger stores near you.</small>
             </label>
             <label className="field">
               <span>Weekly budget</span>
@@ -223,6 +226,9 @@ export default function SpecForm({ busy, error, onSubmit }: Props) {
           </fieldset>
         </>
       )}
+
+      <KrogerConnect zip={spec.zip_code} storeId={spec.store_id} storeName={spec.store_name}
+        onStore={(st) => setSpec((s) => ({ ...s, store_id: st.id, store_name: st.name }))} />
 
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="btn btn-primary btn-large" type="submit" disabled={busy}>

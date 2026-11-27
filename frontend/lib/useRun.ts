@@ -90,7 +90,7 @@ function reduce(state: RunView, action: Action): RunView {
         case "hitl.required":
           return {
             ...state, status: "awaiting_hitl",
-            question: { event_id: e.event_id, kind: e.kind, prompt: e.prompt, screenshot_b64: e.screenshot_b64 },
+            question: { event_id: e.event_id, kind: e.kind, prompt: e.prompt, data: e.data },
           };
         case "hitl.resolved":
           return {
@@ -209,7 +209,7 @@ export function useRun() {
   }, [connect, disconnect]);
 
   const start = useCallback(
-    async (body: MealSpec | { text: string }) => {
+    async (body: MealSpec | { text: string; store_id?: string | null; store_name?: string }) => {
       disconnect();
       lastSeq.current = 0;
       const spec = "text" in body ? null : body;

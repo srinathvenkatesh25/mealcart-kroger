@@ -1,0 +1,27 @@
+# Staple ingredients per cuisine, checked at the user's Kroger store before planning.
+# Kroger's API can only search, not list a store's stock, so these are the foods MealCart asks about.
+#   core:  without these the cuisine isn't itself; if one is missing, the user chooses what to do.
+#   extra: nice to have; if missing, the planner is told and plans around it, no question asked.
+# Names are canonical snake_case and double as search terms ("toor_dal" -> "toor dal").
+indian:
+  core: [basmati_rice, toor_dal, masoor_dal, chickpeas, paneer, garam_masala, ground_turmeric, cumin_seeds, ghee]
+  extra: [chana_dal, moong_dal, curry_leaves, asafoetida, mustard_seeds, kasuri_methi, green_chili, ginger,
+          cilantro, plain_yogurt, whole_wheat_flour, coriander_powder]
+mexican:
+  core: [corn_tortillas, flour_tortillas, black_beans, pinto_beans, salsa, jalapeno, cilantro, lime, avocado]
+  extra: [chipotle_peppers, queso_fresco, cotija_cheese, ground_cumin, chili_powder, poblano_pepper, tomatillo]
+italian:
+  core: [spaghetti, penne, parmesan_cheese, mozzarella, crushed_tomatoes, olive_oil, garlic, basil]
+  extra: [ricotta, arborio_rice, cannellini_beans, oregano, balsamic_vinegar, pancetta, pesto]
+mediterranean:
+  core: [chickpeas, olive_oil, feta_cheese, greek_yogurt, lemon, cucumber, pita_bread, couscous]
+  extra: [tahini, kalamata_olives, bulgur, lentils, oregano, sumac, za_atar]
+chinese:
+  core: [jasmine_rice, soy_sauce, ginger, garlic, green_onion, sesame_oil, tofu, bok_choy]
+  extra: [oyster_sauce, rice_vinegar, hoisin_sauce, chili_crisp, five_spice, shaoxing_wine, rice_noodles]
+thai:
+  core: [jasmine_rice, coconut_milk, fish_sauce, thai_curry_paste, lime, rice_noodles, cilantro]
+  extra: [lemongrass, thai_basil, peanuts, bean_sprouts, palm_sugar, galangal, kaffir_lime_leaves]
+american:
+  core: [chicken_breast, ground_beef, potatoes, eggs, whole_wheat_bread, cheddar_cheese, broccoli, rolled_oats]
+  extra: [sweet_potatoes, bacon, ranch_dressing, corn, black_beans, peanut_butter, apples]

@@ -4,8 +4,8 @@ The graph pauses in two ways:
 - plan_approval: a LangGraph interrupt. The runner turns it into a question
   on the registry and resumes the graph with the answer. Because the state is
   checkpointed, an approval also resumes a run after a server restart.
-- inside `shop`: the shopper calls registry.ask directly, so the browser
-  stays open while you answer.
+- plan_approval and cuisine_gap: LangGraph interrupts (above).
+- inside `shop`: the shopper calls registry.ask directly (substitutes, sending items again).
 """
 
 import asyncio
@@ -23,12 +23,11 @@ from app.hitl import events
 from app.models import MealSpec
 from app.nutrition.usda import MacroLookup
 from app.planner.planner import StructuredLLM
-from app.shopping.session import Ask
 from app.shopping.shopper import Site
 
 log = logging.getLogger(__name__)
 
-OpenSite = Callable[[str, Ask], AbstractAsyncContextManager[Site]]
+OpenSite = Callable[[MealSpec], AbstractAsyncContextManager[Site]]  # the user's Kroger store
 
 
 @dataclass
@@ -41,8 +40,8 @@ class Deps:
 def default_deps() -> Deps:
     from app.nutrition.usda import USDAClient
     from app.planner.llm import LLM
-    from app.shopping.instacart import open_instacart
-    return Deps(make_llm=LLM, lookup=USDAClient().get_macros_per_100g, open_site=open_instacart)
+    from app.shopping.shopper import open_kroger
+    return Deps(make_llm=LLM, lookup=USDAClient().get_macros_per_100g, open_site=open_kroger)
 
 
 class Runner:
@@ -95,7 +94,8 @@ class Runner:
             result = await self.graph.ainvoke(graph_input, config)
             while result.get("__interrupt__"):
                 question = result["__interrupt__"][0].value
-                answer = await self.registry.ask(run_id, question["kind"], question["prompt"])
+                answer = await self.registry.ask(run_id, question["kind"], question["prompt"],
+                                                 data=question.get("data"))
                 result = await self.graph.ainvoke(Command(resume=answer), config)
             if result.get("error") in ("cancelled_by_user", "invalid_edit"):
                 await emit(events.failed(run_id, result["error"], []))
