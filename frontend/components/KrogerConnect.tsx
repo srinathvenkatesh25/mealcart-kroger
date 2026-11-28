@@ -95,15 +95,15 @@ export default function KrogerConnect({ zip, storeId, storeName, onStore }: Prop
       </div>
 
       {status?.connected && held && held.count > 0 && (
-        <div className="field field-wide">
-          <span>Already in your Kroger cart</span>
+        <div className="cart-held field-wide" role="region" aria-label="Items already in your Kroger cart">
+          <p>
+            <b>Your Kroger cart already has {held.count} item{held.count === 1 ? "" : "s"} from earlier MealCart runs</b>
+            {" "}({held.items.slice(0, 3).map((i) => i.product_name).join(", ")}{held.items.length > 3 ? ", …" : ""}).
+            A new plan adds to them.
+          </p>
           <p className="row">
-            <span>
-              {held.count} item{held.count === 1 ? "" : "s"} MealCart added earlier
-              ({held.items.slice(0, 3).map((i) => i.product_name).join(", ")}{held.items.length > 3 ? ", …" : ""}).
-            </span>
-            <button type="button" className="btn btn-quiet" disabled={clearing} onClick={clearCart}>
-              {clearing ? "Removing…" : "Remove them before planning"}
+            <button type="button" className="btn btn-primary" disabled={clearing} onClick={clearCart}>
+              {clearing ? "Removing…" : `Remove these ${held.count} items`}
             </button>
           </p>
           <small>

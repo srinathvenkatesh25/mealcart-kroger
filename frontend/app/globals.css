@@ -1927,3 +1927,19 @@ dialog.activity-drawer .feed ol {
     font-size: 0.75rem;
   }
 }
+
+/* Earlier MealCart items still in the Kroger cart: offered for removal before a new plan */
+.cart-held {
+  border: 2px solid var(--turmeric);
+  background: var(--turmeric-wash);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cart-held small a {
+  color: inherit;
+  text-decoration: underline;
+}
