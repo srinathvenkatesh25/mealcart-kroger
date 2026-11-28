@@ -76,7 +76,7 @@ export async function krogerHeldCart(): Promise<HeldCart> {
   return asJson(await fetch(`${API_URL}/api/kroger/cart`));
 }
 
-/** Take MealCart's items back out of the Kroger cart. Items the user added on Kroger aren't touched. */
-export async function krogerClearCart(): Promise<{ removed: number; cart_url: string }> {
-  return asJson(await fetch(`${API_URL}/api/kroger/cart/clear`, { method: "POST" }));
+/** The user emptied the cart on kroger.com (Kroger's API can't remove items): reset MealCart's record. */
+export async function krogerCartCleared(): Promise<{ forgotten: number; cart_url: string }> {
+  return asJson(await fetch(`${API_URL}/api/kroger/cart/cleared`, { method: "POST" }));
 }

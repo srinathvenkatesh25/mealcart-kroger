@@ -77,8 +77,8 @@ def test_stores_near_a_zip(tmp_path):
         assert client.get("/api/kroger/stores?zip=abc").status_code == 422
 
 
-def test_clear_removes_only_what_mealcart_added_and_records_it(tmp_path):
-    import asyncio, json as _json
+def test_cleared_on_kroger_resets_mealcarts_record_without_calling_kroger(tmp_path):
+    import asyncio
     from app import db
     app, make, fake = app_with(tmp_path)
     with TestClient(app) as client:
@@ -89,17 +89,9 @@ def test_clear_removes_only_what_mealcart_added_and_records_it(tmp_path):
         before = client.get("/api/kroger/cart").json()
         assert before["count"] == 4 and {i["upc"]: i["quantity"] for i in before["items"]} == {"111": 3, "222": 1}
 
-        client.get(f"/api/kroger/callback?code=x&state={_login_state(client)}", follow_redirects=False)
-        assert client.post("/api/kroger/cart/clear").json()["removed"] == 4
-        put = [r for r in fake.requests if r.url.path.endswith("/cart/add")][-1]
-        sent = sorted(_json.loads(put.content)["items"], key=lambda i: i["upc"])
-        assert sent == [{"upc": "111", "quantity": -3, "modality": "PICKUP"},
-                        {"upc": "222", "quantity": -1, "modality": "PICKUP"}]
+        # Kroger refuses negative quantities (CART-2012), so the user empties the cart on kroger.com.
+        assert client.post("/api/kroger/cart/cleared").json()["forgotten"] == 4
         assert client.get("/api/kroger/cart").json()["count"] == 0
-        assert client.post("/api/kroger/cart/clear").json()["removed"] == 0      # nothing left to remove
-        assert len([r for r in fake.requests if r.url.path.endswith("/cart/add")]) == 1
+        assert client.post("/api/kroger/cart/cleared").json()["forgotten"] == 0
+        assert [r for r in fake.requests if r.url.path.endswith("/cart/add")] == []   # Kroger never called
 
-
-def _login_state(client) -> str:
-    go = client.get("/api/kroger/login", follow_redirects=False)
-    return parse_qs(urlparse(go.headers["location"]).query)["state"][0]

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
-  ApiError, type HeldCart, krogerClearCart, krogerDisconnect, krogerHeldCart, krogerLoginUrl, krogerStatus,
+  ApiError, type HeldCart, krogerCartCleared, krogerDisconnect, krogerHeldCart, krogerLoginUrl, krogerStatus,
   krogerStoreOnline, krogerStores,
 } from "@/lib/api";
 import type { KrogerStatus, KrogerStore } from "@/lib/types";
@@ -38,11 +38,11 @@ export default function KrogerConnect({ zip, storeId, storeName, onStore }: Prop
     krogerHeldCart().then(setHeld).catch(() => setHeld(null));
   }, []);
 
-  async function clearCart() {
+  async function cartCleared() {
     setClearing(true);
     try {
-      const { removed } = await krogerClearCart();
-      setMessage(`Removed ${removed} item${removed === 1 ? "" : "s"} MealCart had added. Anything you added yourself on Kroger is still there.`);
+      await krogerCartCleared();
+      setMessage("Noted. MealCart won't treat those items as already in your cart.");
       setHeld(await krogerHeldCart());
     } catch (e) {
       setMessage(e instanceof ApiError ? e.message : "Couldn't reach the MealCart server.");
@@ -102,13 +102,16 @@ export default function KrogerConnect({ zip, storeId, storeName, onStore }: Prop
             A new plan adds to them.
           </p>
           <p className="row">
-            <button type="button" className="btn btn-primary" disabled={clearing} onClick={clearCart}>
-              {clearing ? "Removing…" : `Remove these ${held.count} items`}
+            <a className="btn btn-primary" href={held.cart_url} target="_blank" rel="noreferrer">
+              Open my Kroger cart to remove them
+            </a>
+            <button type="button" className="btn btn-quiet" disabled={clearing} onClick={cartCleared}>
+              {clearing ? "Saving…" : "I've emptied it"}
             </button>
           </p>
           <small>
-            Kroger doesn&apos;t let apps read or empty your cart, so MealCart can only take out what it added. To
-            clear everything, <a href={held.cart_url} target="_blank" rel="noreferrer">open your Kroger cart</a>.
+            Kroger doesn&apos;t let apps remove items from your cart, so you do this on Kroger. Then click
+            &ldquo;I&apos;ve emptied it&rdquo; so MealCart stops counting them.
           </small>
         </div>
       )}

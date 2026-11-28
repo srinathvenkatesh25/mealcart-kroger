@@ -114,7 +114,9 @@ Kroger's page (OAuth2) and the app may search products and add to that user's ca
 
 **Trade-offs accepted.**
 - Kroger's cart API is add-only and can't be read back. The report shows what was sent; every send is
-  recorded, and sending the same products again within a week needs a yes.
+  recorded, and sending the same products again within a week needs a yes. Kroger's FAQ says a negative
+  quantity removes items, but the live API refuses it (CART-2012, 2026-11-28), so emptying the cart is done
+  on kroger.com: the form links there and the user tells MealCart when it's done.
 - Items go to the store selected in the user's Kroger account, so the user must pick that same store.
 - Kroger-family stores only; per-app daily limits (products 10,000, cart 5,000), shared by all users once
   hosted; fulfilment flags are "approved for", not "in stock".

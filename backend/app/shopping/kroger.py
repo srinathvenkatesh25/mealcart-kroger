@@ -3,7 +3,9 @@
 Kroger's public API is the authorised way to shop: the user signs in on Kroger's own page (OAuth2
 authorization code), and the app may then search products and *add* to that user's cart. Nothing else:
 - The cart API is add-only. It can't read, change or clear a cart, and returns no body, so MealCart keeps
-  its own record of what it sent (db.cart_sends) and the user checks the cart on kroger.com.
+  its own record of what it sent (db.cart_sends) and the user checks the cart on kroger.com. Kroger's FAQ
+  says a negative quantity reduces an item; live, it is refused ("CART-2012: Quantity must be at least 1",
+  2026-11-28), so removing items is the user's job on kroger.com.
 - Items go to the store currently selected in the user's Kroger account; the call takes no store. Prices
   and availability are read for the store the user picked in MealCart, so the two must be the same.
 - There is no checkout or ordering endpoint. Checkout happens on Kroger's site, by the user.
@@ -311,11 +313,6 @@ class KrogerClient:
                 continue
             self._raise_for(r)
             return
-
-    async def remove_from_cart(self, lines: list[tuple[str, int]]) -> None:
-        """Take (upc, quantity) back out: Kroger's add endpoint reduces a line given a negative quantity.
-        Only works for what MealCart knows it added; it can't see the rest of the cart."""
-        await self.add_to_cart([(upc, -abs(qty)) for upc, qty in lines])
 
     async def aclose(self) -> None:
         await self.http.aclose()

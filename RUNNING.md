@@ -96,7 +96,8 @@ Open http://localhost:3000. **After changing any backend code, restart terminal 
 8. **Open your Kroger cart** (the button on the review) and check it. Kroger's API can't read a cart back,
    so the review shows what MealCart sent. Check out on Kroger yourself.
 9. **Run again** and MealCart warns you before sending the same products a second time, because Kroger's
-   API can't remove items.
+   API can't remove items. To start from an empty cart, use **Open my Kroger cart to remove them** on the
+   form, empty it on Kroger, then click **I've emptied it**.
 
 ## When something goes wrong
 
