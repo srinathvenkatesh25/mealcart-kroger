@@ -64,3 +64,19 @@ export async function krogerStoreOnline(id: string): Promise<boolean> {
   const body = await asJson<{ online: boolean }>(await fetch(`${API_URL}/api/kroger/stores/${encodeURIComponent(id)}/check`));
   return body.online;
 }
+
+export interface HeldCart {
+  items: { upc: string; product_name: string; item: string; quantity: number; last_sent: string }[];
+  count: number;
+  cart_url: string;
+}
+
+/** What MealCart has added to the Kroger cart, from its own record (Kroger's cart can't be read). */
+export async function krogerHeldCart(): Promise<HeldCart> {
+  return asJson(await fetch(`${API_URL}/api/kroger/cart`));
+}
+
+/** Take MealCart's items back out of the Kroger cart. Items the user added on Kroger aren't touched. */
+export async function krogerClearCart(): Promise<{ removed: number; cart_url: string }> {
+  return asJson(await fetch(`${API_URL}/api/kroger/cart/clear`, { method: "POST" }));
+}

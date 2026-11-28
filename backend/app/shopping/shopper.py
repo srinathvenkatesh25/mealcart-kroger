@@ -212,10 +212,10 @@ async def fill_cart(spec: MealSpec, plan: MealPlan, grocery_list: GroceryList, *
         order.append((name, a, packs))
 
     since = (datetime.now(timezone.utc) - RESEND_WINDOW).isoformat()
-    earlier = {s["upc"]: s for s in await db.recent_cart_sends(spec.user_id, since) if s["run_id"] != run_id}
+    earlier = {h["upc"]: h for h in await db.cart_held(spec.user_id) if h["last_sent"] >= since}
     repeats = [(n, a, p) for n, a, p in order if a.cand.upc in earlier]
     if repeats:
-        when = min(earlier[a.cand.upc]["sent_at"][:10] for _, a, _ in repeats)
+        when = min(earlier[a.cand.upc]["last_sent"][:10] for _, a, _ in repeats)
         answer = await ask(
             "resend_approval",
             f"{len(repeats)} of these products were already sent to your Kroger cart (since {when}): "

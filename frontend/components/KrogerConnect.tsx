@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ApiError, krogerDisconnect, krogerLoginUrl, krogerStatus, krogerStoreOnline, krogerStores } from "@/lib/api";
+import {
+  ApiError, type HeldCart, krogerClearCart, krogerDisconnect, krogerHeldCart, krogerLoginUrl, krogerStatus,
+  krogerStoreOnline, krogerStores,
+} from "@/lib/api";
 import type { KrogerStatus, KrogerStore } from "@/lib/types";
 
 const RETURN: Record<string, string> = {
@@ -26,11 +29,27 @@ export default function KrogerConnect({ zip, storeId, storeName, onStore }: Prop
     () => RETURN[new URLSearchParams(window.location.search).get("kroger") ?? ""] ?? null);
   const [looking, setLooking] = useState(false);
   const [offline, setOffline] = useState<string | null>(null);   // a picked store with no searchable products
+  const [held, setHeld] = useState<HeldCart | null>(null);         // what MealCart has added to the Kroger cart
+  const [clearing, setClearing] = useState(false);
 
   useEffect(() => {
     if (window.location.search.includes("kroger=")) window.history.replaceState(null, "", window.location.pathname);
     krogerStatus().then(setStatus).catch(() => setStatus(null));
+    krogerHeldCart().then(setHeld).catch(() => setHeld(null));
   }, []);
+
+  async function clearCart() {
+    setClearing(true);
+    try {
+      const { removed } = await krogerClearCart();
+      setMessage(`Removed ${removed} item${removed === 1 ? "" : "s"} MealCart had added. Anything you added yourself on Kroger is still there.`);
+      setHeld(await krogerHeldCart());
+    } catch (e) {
+      setMessage(e instanceof ApiError ? e.message : "Couldn't reach the MealCart server.");
+    } finally {
+      setClearing(false);
+    }
+  }
 
   async function find() {
     setLooking(true);
@@ -74,6 +93,25 @@ export default function KrogerConnect({ zip, storeId, storeName, onStore }: Prop
           </p>
         )}
       </div>
+
+      {status?.connected && held && held.count > 0 && (
+        <div className="field field-wide">
+          <span>Already in your Kroger cart</span>
+          <p className="row">
+            <span>
+              {held.count} item{held.count === 1 ? "" : "s"} MealCart added earlier
+              ({held.items.slice(0, 3).map((i) => i.product_name).join(", ")}{held.items.length > 3 ? ", …" : ""}).
+            </span>
+            <button type="button" className="btn btn-quiet" disabled={clearing} onClick={clearCart}>
+              {clearing ? "Removing…" : "Remove them before planning"}
+            </button>
+          </p>
+          <small>
+            Kroger doesn&apos;t let apps read or empty your cart, so MealCart can only take out what it added. To
+            clear everything, <a href={held.cart_url} target="_blank" rel="noreferrer">open your Kroger cart</a>.
+          </small>
+        </div>
+      )}
 
       <div className="field field-wide">
         <span>Store</span>

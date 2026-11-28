@@ -7,6 +7,9 @@ GET  /api/kroger/callback          Kroger sends the user back here with a code; 
 POST /api/kroger/disconnect        forget the tokens
 GET  /api/kroger/stores?zip=61820  Kroger-family stores near a ZIP
 GET  /api/kroger/stores/{id}/check  {"online": bool}: whether the store's products can be searched
+GET  /api/kroger/cart              what MealCart has added to the Kroger cart (its own record)
+POST /api/kroger/cart/clear        take those items back out (Kroger can't empty a cart; this removes
+                                   only what MealCart added, never what the user added on kroger.com)
 
 The sign-in happens on Kroger's own page: MealCart never sees the password. Tokens go to a private file
 (kroger.TokenStore), never to the database, logs or the browser.
@@ -17,8 +20,9 @@ import secrets
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
+from app import db
 from app.config import get_settings
-from app.shopping.kroger import KrogerClient, KrogerError
+from app.shopping.kroger import CART_URL, KrogerClient, KrogerError
 
 router = APIRouter(prefix="/api/kroger")
 
@@ -103,3 +107,26 @@ async def check_store(request: Request, location_id: str) -> dict:
         raise HTTPException(502, str(e)) from e
     finally:
         await client.aclose()
+
+
+@router.get("/cart")
+async def cart() -> dict:
+    held = await db.cart_held(get_settings().single_user_id)
+    return {"items": held, "count": sum(h["quantity"] for h in held), "cart_url": CART_URL}
+
+
+@router.post("/cart/clear")
+async def clear_cart(request: Request) -> dict:
+    user = get_settings().single_user_id
+    held = await db.cart_held(user)
+    if not held:
+        return {"removed": 0, "cart_url": CART_URL}
+    client = _client(request)
+    try:
+        await client.remove_from_cart([(h["upc"], h["quantity"]) for h in held])
+    except KrogerError as e:
+        raise HTTPException(502, str(e)) from e
+    finally:
+        await client.aclose()
+    await db.record_cart_sends("clear", user, [(h["item"], h["upc"], h["product_name"], -h["quantity"]) for h in held])
+    return {"removed": sum(h["quantity"] for h in held), "cart_url": CART_URL}

@@ -178,3 +178,14 @@ async def test_picks_survive_a_model_that_echoes_the_whole_header_line():
                                              ("egg", 480, [cand(0, "A", "6 ct", 1.0, 300), cand(1, "B", "12 ct", 1.6, 600)])],
                               "pick", None)
     assert got == {"onion": 0, "egg": 1}
+
+
+async def test_items_removed_since_are_not_treated_as_already_in_the_cart():
+    await run(FakeStore(CATALOG), shopping_llm(), {"substitution_approval": "yes"}, run_id="run_1")
+    held = await db.cart_held("user_default")
+    await db.record_cart_sends("clear", "user_default",
+                               [(h["item"], h["upc"], h["product_name"], -h["quantity"]) for h in held])
+    again = FakeStore(CATALOG)
+    _, _, asked, _ = await run(again, shopping_llm(), {"substitution_approval": "yes"}, run_id="run_2")
+    assert "resend_approval" not in [k for k, _ in asked]          # nothing of ours is left in the cart
+    assert len(again.sends) == 1

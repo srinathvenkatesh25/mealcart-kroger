@@ -304,5 +304,10 @@ class KrogerClient:
             self._raise_for(r)
             return
 
+    async def remove_from_cart(self, lines: list[tuple[str, int]]) -> None:
+        """Take (upc, quantity) back out: Kroger's add endpoint reduces a line given a negative quantity.
+        Only works for what MealCart knows it added; it can't see the rest of the cart."""
+        await self.add_to_cart([(upc, -abs(qty)) for upc, qty in lines])
+
     async def aclose(self) -> None:
         await self.http.aclose()

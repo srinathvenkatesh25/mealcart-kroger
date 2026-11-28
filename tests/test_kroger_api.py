@@ -75,3 +75,31 @@ def test_stores_near_a_zip(tmp_path):
         assert stores[0] == {"id": "01400943", "name": "Kroger - Champaign", "chain": "KROGER",
                              "address": "2021 S Neil St, Champaign, IL, 61820"}
         assert client.get("/api/kroger/stores?zip=abc").status_code == 422
+
+
+def test_clear_removes_only_what_mealcart_added_and_records_it(tmp_path):
+    import asyncio, json as _json
+    from app import db
+    app, make, fake = app_with(tmp_path)
+    with TestClient(app) as client:
+        app.state.make_kroger = make
+        asyncio.run(db.record_cart_sends("run_1", "user_default", [("eggs", "111", "Eggs 12 ct", 2),
+                                                                   ("paneer", "222", "Nanak Paneer", 1)]))
+        asyncio.run(db.record_cart_sends("run_2", "user_default", [("eggs", "111", "Eggs 12 ct", 1)]))
+        before = client.get("/api/kroger/cart").json()
+        assert before["count"] == 4 and {i["upc"]: i["quantity"] for i in before["items"]} == {"111": 3, "222": 1}
+
+        client.get(f"/api/kroger/callback?code=x&state={_login_state(client)}", follow_redirects=False)
+        assert client.post("/api/kroger/cart/clear").json()["removed"] == 4
+        put = [r for r in fake.requests if r.url.path.endswith("/cart/add")][-1]
+        sent = sorted(_json.loads(put.content)["items"], key=lambda i: i["upc"])
+        assert sent == [{"upc": "111", "quantity": -3, "modality": "PICKUP"},
+                        {"upc": "222", "quantity": -1, "modality": "PICKUP"}]
+        assert client.get("/api/kroger/cart").json()["count"] == 0
+        assert client.post("/api/kroger/cart/clear").json()["removed"] == 0      # nothing left to remove
+        assert len([r for r in fake.requests if r.url.path.endswith("/cart/add")]) == 1
+
+
+def _login_state(client) -> str:
+    go = client.get("/api/kroger/login", follow_redirects=False)
+    return parse_qs(urlparse(go.headers["location"]).query)["state"][0]

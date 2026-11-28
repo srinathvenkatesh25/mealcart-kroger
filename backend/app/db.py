@@ -277,6 +277,21 @@ async def record_cart_sends(run_id: str, user_id: str, lines: list[tuple[str, st
         await db.commit()
 
 
+async def cart_held(user_id: str) -> list[dict[str, Any]]:
+    """What MealCart's sends add up to per product: sends minus removals, only what's still positive.
+
+    Kroger's cart can't be read, so this is MealCart's own view; it knows nothing about items the user
+    added or removed on kroger.com.
+    """
+    async with aiosqlite.connect(_db_path()) as db:
+        async with db.execute(
+            "SELECT upc, MAX(product_name), MAX(item), SUM(quantity), MAX(sent_at) FROM cart_sends "
+            "WHERE user_id = ? GROUP BY upc HAVING SUM(quantity) > 0 ORDER BY MAX(sent_at)", (user_id,),
+        ) as cur:
+            rows = await cur.fetchall()
+    return [{"upc": u, "product_name": n, "item": i, "quantity": q, "last_sent": t} for u, n, i, q, t in rows]
+
+
 async def recent_cart_sends(user_id: str, since_iso: str) -> list[dict[str, Any]]:
     async with aiosqlite.connect(_db_path()) as db:
         async with db.execute(
