@@ -3,6 +3,10 @@
 **A week of meals that hits your calorie and protein targets, turned into a grocery cart you only
 have to check out.**
 
+> **This is the Kroger version**, hosted for other people (Vercel, Render, Supabase). The earlier version, which
+> filled Instacart carts with browser automation on one Mac, lives on at
+> [srinathvenkatesh25/mealcart.ai](https://github.com/srinathvenkatesh25/mealcart.ai).
+
 MealCart plans seven days of meals around what your Kroger store sells, checks every day against USDA
 nutrition data, and adds the groceries to your Kroger cart through Kroger's public API. **You always
 check out yourself.**
@@ -10,6 +14,7 @@ check out yourself.**
 | | |
 |---|---|
 | Run it locally | [RUNNING.md](RUNNING.md) |
+| Host it (free tiers) | [DEPLOY.md](DEPLOY.md) |
 | Clickable design prototype | [srinathvenkatesh25.github.io/mealcart-design/prototype](https://srinathvenkatesh25.github.io/mealcart-design/prototype/) |
 | How I compared AI models | [docs/AI_EVALS.md](docs/AI_EVALS.md) |
 | Architecture diagram | [docs/architecture.html](docs/architecture.html) (download and open in a browser) |
