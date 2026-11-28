@@ -1,0 +1,303 @@
+{
+ "_note": "Captured from Kroger's production Products API (Kroger - Oakland, 2026-11-28): the cheapest eggs are out of stock.",
+ "data": [
+  {
+   "productId": "0001111060903",
+   "upc": "0001111060903",
+   "brand": "Kroger",
+   "description": "Kroger\u00ae Grade A Large White Eggs",
+   "categories": [
+    "Dairy",
+    "Breakfast"
+   ],
+   "items": [
+    {
+     "itemId": "0001111060903",
+     "inventory": {
+      "stockLevel": "TEMPORARILY_OUT_OF_STOCK"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 1.09,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-07-29T11:09:49.515Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "12 ct",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0001111060933",
+   "upc": "0001111060933",
+   "brand": "Kroger",
+   "description": "Kroger\u00ae Grade A Large White Eggs",
+   "categories": [
+    "Breakfast",
+    "Dairy"
+   ],
+   "items": [
+    {
+     "itemId": "0001111060933",
+     "inventory": {
+      "stockLevel": "TEMPORARILY_OUT_OF_STOCK"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 1.59,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-07-29T17:53:20.986Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "18 ct",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0001111079770",
+   "upc": "0001111079770",
+   "brand": "Simple Truth",
+   "description": "Simple Truth\u2122 Natural Cage Free Grade A Large Brown Eggs",
+   "categories": [
+    "Breakfast",
+    "Dairy",
+    "Natural & Organic"
+   ],
+   "items": [
+    {
+     "itemId": "0001111079770",
+     "inventory": {
+      "stockLevel": "HIGH"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 3.09,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-11-26T13:49:50.413Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "12 ct / 24 oz",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0001111060904",
+   "upc": "0001111060904",
+   "brand": "Kroger",
+   "description": "Kroger\u00ae Grade A Extra Large White Eggs",
+   "categories": [
+    "Dairy",
+    "Breakfast"
+   ],
+   "items": [
+    {
+     "itemId": "0001111060904",
+     "inventory": {
+      "stockLevel": "TEMPORARILY_OUT_OF_STOCK"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 1.29,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-07-29T11:20:26.614Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "12 ct",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0001111015097",
+   "upc": "0001111015097",
+   "brand": "Simple Truth",
+   "description": "Simple Truth\u00ae Cage Free Grade A Large Brown Eggs",
+   "categories": [
+    "Natural & Organic",
+    "Breakfast",
+    "Dairy"
+   ],
+   "items": [
+    {
+     "itemId": "0001111015097",
+     "inventory": {
+      "stockLevel": "HIGH"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 5.99,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-11-26T13:49:50.048Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "24 ct",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0001111060914",
+   "upc": "0001111060914",
+   "brand": "Kroger",
+   "description": "Kroger\u00ae Grade A Large White Eggs",
+   "categories": [
+    "Dairy",
+    "Breakfast"
+   ],
+   "items": [
+    {
+     "itemId": "0001111060914",
+     "inventory": {
+      "stockLevel": "TEMPORARILY_OUT_OF_STOCK"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 5.29,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-07-29T11:19:06.209Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "60 ct",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0001111060980",
+   "upc": "0001111060980",
+   "brand": "Kroger",
+   "description": "Kroger\u00ae Medium Grade A White Eggs",
+   "categories": [
+    "Breakfast",
+    "Dairy"
+   ],
+   "items": [
+    {
+     "itemId": "0001111060980",
+     "inventory": {
+      "stockLevel": "TEMPORARILY_OUT_OF_STOCK"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 2.39,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-07-29T12:21:39.180Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "30 ct",
+     "soldBy": "UNIT"
+    }
+   ]
+  },
+  {
+   "productId": "0001111060906",
+   "upc": "0001111060906",
+   "brand": "Kroger",
+   "description": "Kroger\u00ae Grade A Large White Eggs",
+   "categories": [
+    "Breakfast",
+    "Dairy"
+   ],
+   "items": [
+    {
+     "itemId": "0001111060906",
+     "inventory": {
+      "stockLevel": "HIGH"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 0.69,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-07-29T17:45:29.672Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "6 ct",
+     "soldBy": "UNIT"
+    }
+   ]
+  }
+ ]
+}

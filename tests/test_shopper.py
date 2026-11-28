@@ -189,3 +189,32 @@ async def test_items_removed_since_are_not_treated_as_already_in_the_cart():
     _, _, asked, _ = await run(again, shopping_llm(), {"substitution_approval": "yes"}, run_id="run_2")
     assert "resend_approval" not in [k for k, _ in asked]          # nothing of ours is left in the cart
     assert len(again.sends) == 1
+
+
+async def test_the_ai_only_sees_buyable_products_and_its_pick_maps_back():
+    # Kroger - Oakland, 2026-11-28: the cheapest eggs were out of stock. Shown everything, the model picked them
+    # and eggs came back "not found" in a store that had eggs.
+    import json
+    from pathlib import Path
+    from app.shopping.kroger import to_candidates
+    live = json.loads((Path(__file__).parent / "fixtures" / "kroger_live_eggs_oakland.json").read_text())
+    cands = to_candidates(live, "eggs")
+    assert not cands[0].in_stock and cands[2].in_stock
+
+    class SeesOnlyBuyable:
+        async def structured(self, schema, system, user, *, purpose, run_id=None, temperature=0.3):
+            assert "Kroger® Grade A Large White Eggs — 12 ct" not in user     # out of stock: not offered
+            assert user.splitlines()[2].startswith("  [0] Simple Truth")
+            return shopper.Picks(picks=[shopper.Pick(item="eggs", index=0)])
+
+    got = await shopper._pick(SeesOnlyBuyable(), [("eggs", 760, cands)], "pick", None)
+    assert got == {"eggs": 2}                                              # index in the original results
+    assert cands[got["eggs"]].in_stock
+
+
+def test_non_food_results_are_dropped():
+    import json
+    from pathlib import Path
+    from app.shopping.kroger import to_candidates
+    live = json.loads((Path(__file__).parent / "fixtures" / "kroger_live_cumin_seeds.json").read_text())
+    assert to_candidates(live, "cumin_seeds") == []                        # a hair conditioner, tagged Beauty

@@ -15,7 +15,7 @@ import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
@@ -263,15 +263,33 @@ def _resolve(label: str, keys: list[str]) -> str | None:
     return max(starts, key=len) if starts else None
 
 
+def _buyable(cands: list[Candidate]) -> tuple[list[Candidate], list[int]]:
+    """What can actually go in the cart (in stock, with a UPC), renumbered from 0 for the prompt, and
+    each one's position in the original list."""
+    keep = [i for i, c in enumerate(cands) if c.in_stock and c.upc]
+    return [replace(cands[i], index=n) for n, i in enumerate(keep)], keep
+
+
 async def _pick(llm: StructuredLLM, rows, purpose: str, run_id: str | None) -> dict[str, int | None]:
-    if not rows:
+    """One LLM call picks a product per item. The model sees only buyable products: shown everything, it
+    chose the cheapest store-brand eggs at Kroger - Oakland, which were out of stock, so eggs, onion and ginger
+    came back "not found" in stores that had them. Returned indexes point into each row's original list."""
+    shown, back = [], {}
+    for key, grams, cands in rows:
+        buy, positions = _buyable(cands)
+        if buy:
+            shown.append((key, grams, buy))
+            back[key] = positions
+    if not shown:
         return {}
-    reply = await llm.structured(Picks, PICK_SYSTEM, _render_candidates(rows), purpose=purpose,
+    reply = await llm.structured(Picks, PICK_SYSTEM, _render_candidates(shown), purpose=purpose,
                                  run_id=run_id, temperature=0)
-    keys = [r[0] for r in rows]
+    keys = [k for k, _, _ in shown]
     picks: dict[str, int | None] = {}
     for p in reply.picks:
         key = _resolve(p.item, keys)
-        if key is not None and (key not in picks or picks[key] is None):
-            picks[key] = p.index
+        if key is None or picks.get(key) is not None:
+            continue
+        ok = p.index is not None and 0 <= p.index < len(back[key])
+        picks[key] = back[key][p.index] if ok else None
     return picks

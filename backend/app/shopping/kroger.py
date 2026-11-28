@@ -124,10 +124,18 @@ def _available(item: dict) -> bool:
     return bool(f.get("inStore") or f.get("curbside") or f.get("delivery")) if f else True
 
 
+# Kroger's own product categories that are never groceries. Live searches returned a hair conditioner for
+# "cumin seeds" (Beauty), dog food for "ground chicken" (Pet Care) and baking pans for "paneer" (Kitchen).
+NON_FOOD = frozenset({"Kitchen", "Pet Care", "Beauty", "Personal Care", "Baby", "Household", "Health",
+                      "Health & Wellness", "Cleaning", "Home", "Electronics", "Toys", "Floral", "Party"})
+
+
 def to_candidates(payload: dict, item: str) -> list[Candidate]:
-    """Kroger product search JSON → candidates, one per product (its first sellable item)."""
+    """Kroger product search JSON → candidates, one per food product (its first sellable item)."""
     out: list[Candidate] = []
     for product in payload.get("data", []):
+        if NON_FOOD & set(product.get("categories") or []):
+            continue
         items = product.get("items") or [{}]
         first = items[0]
         size = first.get("size") or ""

@@ -1,0 +1,42 @@
+{
+ "_note": "Captured from Kroger's production Products API (Kroger - Oakland, 2026-11-28): the only result is a hair conditioner.",
+ "data": [
+  {
+   "productId": "0082064500662",
+   "upc": "0082064500662",
+   "brand": "Carol's Daughter",
+   "description": "Carol's Daughter\u00ae Goddess Strength Fortifying Conditioner with Castor Oil Ginger & Black Cumin Seed",
+   "categories": [
+    "Beauty",
+    "Personal Care"
+   ],
+   "items": [
+    {
+     "itemId": "0082064500662",
+     "inventory": {
+      "stockLevel": "HIGH"
+     },
+     "fulfillment": {
+      "curbside": true,
+      "delivery": true,
+      "inStore": true,
+      "shipToHome": false
+     },
+     "price": {
+      "regular": 12.59,
+      "expirationDate": {
+       "value": "9999-12-31T00:00:00Z",
+       "timezone": "Z"
+      },
+      "effectiveDate": {
+       "value": "2026-05-06T11:48:59.834Z",
+       "timezone": "Z"
+      }
+     },
+     "size": "11.0 fl oz",
+     "soldBy": "UNIT"
+    }
+   ]
+  }
+ ]
+}
