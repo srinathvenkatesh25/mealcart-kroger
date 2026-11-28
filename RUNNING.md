@@ -1,7 +1,8 @@
 # Running MealCart locally
 
 > Product overview, personas and design decisions: see the [README](README.md). This page is the
-> setup and run guide.
+> setup and run guide for your own machine (one user, no sign-in). To host it for other people on free
+> tiers (Vercel, Render, Supabase), see [DEPLOY.md](DEPLOY.md).
 
 MealCart plans a week of meals that hit your calorie and protein targets around what your Kroger store
 sells, checks every day against USDA nutrition data, and adds the groceries to your Kroger cart through

@@ -1,10 +1,20 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, Libre_Franklin } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-// Franklin Gothic is the nutrition-label typeface; Libre Franklin is its open revival.
-const franklin = Libre_Franklin({ variable: "--font-franklin", subsets: ["latin"], weight: ["400", "500", "600", "800", "900"] });
-const plexMono = IBM_Plex_Mono({ variable: "--font-mono", subsets: ["latin"], weight: ["400", "500"] });
+// Franklin Gothic is the nutrition-label typeface; Libre Franklin is its open revival. Both fonts are bundled
+// (SIL Open Font License, Latin subset) instead of fetched from Google at build time: next/font/google's
+// build-time download fails intermittently under Turbopack (vercel/next.js#99114), which would break deploys.
+const franklin = localFont({
+  src: "./fonts/LibreFranklin-latin.woff2", variable: "--font-franklin", weight: "100 900", display: "swap",
+});
+const plexMono = localFont({
+  src: [
+    { path: "./fonts/IBMPlexMono-400-latin.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/IBMPlexMono-500-latin.woff2", weight: "500", style: "normal" },
+  ],
+  variable: "--font-mono", display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "MealCart",

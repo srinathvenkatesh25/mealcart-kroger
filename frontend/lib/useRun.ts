@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import { eventsUrl, getRun, startRun } from "./api";
+import { eventsUrl, getRun, pingServer, startRun } from "./api";
+import { accessToken } from "./supabase";
 import type {
   CartReport, DayTotals, GroceryList, HitlKind, LlmUsage, MealNutrition, MealPlan, MealSpec, Question, RunStatus,
   ServerEvent,
@@ -163,7 +164,11 @@ export function useRun() {
       ws.current?.close();
       const socket = new WebSocket(eventsUrl(runId, lastSeq.current));
       ws.current = socket;
-      socket.onopen = () => dispatch({ type: "connected", value: true });
+      socket.onopen = async () => {
+        // Sign in first: the server replays nothing until it knows whose run this is.
+        socket.send(JSON.stringify({ type: "auth", token: await accessToken() }));
+        dispatch({ type: "connected", value: true });
+      };
       socket.onmessage = (msg) => {
         const event = JSON.parse(msg.data) as ServerEvent;
         if (event.seq) {
@@ -176,8 +181,17 @@ export function useRun() {
           getRun(runId).then((row) => row && dispatch({ type: "loaded", row })).catch(() => undefined);
         }
       };
-      socket.onclose = () => {
+      socket.onclose = (closed) => {
         if (ws.current !== socket) return;
+        if (closed.code === 4404) {            // not this user's run (or gone): back to the form
+          storeRun(null);
+          dispatch({ type: "reset" });
+          return;
+        }
+        if (closed.code === 4401) {
+          dispatch({ type: "notice", text: "Your sign-in expired. Sign in again to see this plan." });
+          return;
+        }
         dispatch({ type: "connected", value: false });
         if (TERMINAL.includes(statusRef.current as RunStatus)) return;
         const delay = Math.min(10_000, 500 * 2 ** attempt);
@@ -193,6 +207,18 @@ export function useRun() {
     ws.current = null;
     socket?.close();
   }, []);
+
+  // Hosted on Render's free plan, the API sleeps after 15 minutes without requests. While a run is open
+  // (planning, waiting for approval, shopping), keep it awake; once the run ends, let it sleep.
+  const active = Boolean(state.runId) && !TERMINAL.includes(state.status as RunStatus);
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => {
+      pingServer();
+      if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ type: "ping" }));
+    }, 4 * 60_000);
+    return () => clearInterval(timer);
+  }, [active]);
 
   // Reopen the last run after a page reload.
   useEffect(() => {

@@ -65,6 +65,14 @@ export default function KrogerConnect({ zip, storeId, storeName, onStore }: Prop
     }
   }
 
+  async function connectKroger() {
+    try {
+      window.location.href = await krogerLoginUrl();      // Kroger's own sign-in page
+    } catch (e) {
+      setMessage(e instanceof ApiError ? e.message : "Couldn't reach the MealCart server.");
+    }
+  }
+
   async function disconnect() {
     await krogerDisconnect();
     setStatus((s) => (s ? { ...s, connected: false } : s));
@@ -88,7 +96,7 @@ export default function KrogerConnect({ zip, storeId, storeName, onStore }: Prop
           </p>
         ) : (
           <p className="row">
-            <a className="btn btn-primary" href={krogerLoginUrl}>Connect Kroger</a>
+            <button type="button" className="btn btn-primary" onClick={connectKroger}>Connect Kroger</button>
             <small>You sign in on Kroger&apos;s page; MealCart never sees your password.</small>
           </p>
         )}

@@ -1,0 +1,48 @@
+# MealCart's API on Render's free plan. The page is on Vercel (see DEPLOY.md); data and sign-in on Supabase.
+# Secrets are listed by name only (sync: false): you paste the values in Render's dashboard.
+services:
+  - type: web
+    name: mealcart-api
+    runtime: python
+    plan: free                     # sleeps after 15 min without requests; the page wakes it (about a minute)
+    region: virginia               # next to Supabase us-east-1
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      # Supabase: the database (session pooler connection string, with the password) and sign-in checks
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
+      # The Vercel page's address: allowed to call the API, and where Kroger sign-in returns to
+      - key: WEB_ORIGINS
+        sync: false
+      # AI models
+      - key: LLM_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai/
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: gemini-3.5-flash
+      - key: LLM_FALLBACKS
+        value: gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,groq:openai/gpt-oss-120b
+      - key: GROQ_API_KEY
+        sync: false
+      # Nutrition data and Kroger
+      - key: USDA_API_KEY
+        sync: false
+      - key: KROGER_CLIENT_ID
+        sync: false
+      - key: KROGER_CLIENT_SECRET
+        sync: false
+      - key: KROGER_ENV
+        value: production
+      - key: KROGER_REDIRECT_URI
+        sync: false

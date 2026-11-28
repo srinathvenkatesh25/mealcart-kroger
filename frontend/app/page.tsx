@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import ActivityDrawer from "@/components/ActivityDrawer";
+import AuthGate from "@/components/AuthGate";
 import CartReview from "@/components/CartReview";
 import GroceryList from "@/components/GroceryList";
 import MealCalendar from "@/components/MealCalendar";
@@ -32,12 +33,17 @@ const FAILURES: Record<string, string> = {
   KrogerQuotaError: "Kroger's daily limit for this app is used up. Try again tomorrow.",
   KrogerError: "Kroger couldn't complete a request. Try again in a few minutes.",
   kroger: "Kroger couldn't complete a request. See Activity for the reason.",
+  "interrupted by server restart": "The server restarted (it sleeps when idle) while a question was open. Start the plan again.",
   LLMQuotaError: "Every AI model in your list is out of free quota, busy, or not answering right now. Try again in a few minutes.",
   APITimeoutError: "An AI model stopped answering. Start a new plan; MealCart now moves to the next model when this happens.",
   APIConnectionError: "MealCart couldn't reach the AI service. Check your internet connection and start a new plan.",
 };
 
-export default function Home() {
+export default function Page() {
+  return <AuthGate><Home /></AuthGate>;
+}
+
+function Home() {
   const { state, start, answer, newRun } = useRun();
   const [formError, setFormError] = useState<string | null>(null);
   // Items unticked on the grocery list. Tied to the list itself, so a rebuilt list

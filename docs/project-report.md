@@ -131,7 +131,26 @@ Kroger-family store nearest Champaign (a Ruler Foods) has no searchable catalog,
 returns a ready meal and pans; both are now handled. **Not yet verified live:** the Kroger sign-in and a cart
 add, and how per-pound produce quantities behave in the cart.
 
-## 8. Running it
+## 8. Phase 2: hosted for other people, on free tiers
 
-See [RUNNING.md](../RUNNING.md): setup, registering the Kroger app, the two commands to run, an end-to-end
-walkthrough, and a troubleshooting table.
+- **Where it runs:** the page on Vercel, the agent on Render (one free web service), and data and sign-in on
+  Supabase. Vercel can't host the agent: runs take minutes, approvals wait up to 15 minutes, and progress
+  streams over a WebSocket.
+- **Two modes, one codebase:** with no Supabase settings it runs locally as before (SQLite, one built-in user).
+  Hosted, `db.py` runs the same SQL on Supabase Postgres through the session pooler, and LangGraph's
+  checkpoints are stored there too.
+- **Sign-in:** an email link through Supabase Auth. The API checks every request's token with Supabase, takes
+  the user from it, never from the request, and treats anyone else's run as not existing. The WebSocket's
+  first message is the sign-in, so tokens never appear in URLs or logs.
+- **Kroger per user:** tokens are encrypted before they reach the database. The Kroger sign-in is tied to the
+  user through a stored OAuth state that works once and expires.
+- **Locked down:** row-level security is on for every table, including LangGraph's, with no policies, so the
+  public key in the page can sign people in and nothing more.
+- **Free-tier trade-off:** Render sleeps the API after 15 idle minutes. The page wakes it, with a message,
+  and keeps it awake while a plan is open. Approvals survive a sleep; a question pending mid-shop doesn't.
+- **Not built yet:** usage limits per user, more than one API instance (that needs a job queue and a shared
+  event bus), and preference learning.
+
+## 9. Running it
+
+Locally: [RUNNING.md](../RUNNING.md). Hosted on free tiers: [DEPLOY.md](../DEPLOY.md).

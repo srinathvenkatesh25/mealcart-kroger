@@ -30,6 +30,10 @@ async def open_checkpointer():
         await pool.open()
         saver = AsyncPostgresSaver(pool, serde=checkpoint_serde())
         await saver.setup()
+        # LangGraph creates its own tables; like MealCart's, they must be closed to Supabase's public key.
+        async with pool.connection() as conn:
+            for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes", "checkpoint_migrations"):
+                await conn.execute(f"ALTER TABLE IF EXISTS {table} ENABLE ROW LEVEL SECURITY")
         return saver, pool.close
     conn = await aiosqlite.connect(settings.checkpoint_path)
     return AsyncSqliteSaver(conn, serde=checkpoint_serde()), conn.close

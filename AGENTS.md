@@ -4,7 +4,9 @@ Guidance for AI coding tools (and people) working in this repository.
 
 MealCart plans a week of meals to a calorie and protein target around what the user's Kroger store
 sells, checks every day against USDA data, and adds the groceries to the user's Kroger cart through
-Kroger's public API. It is single-user and runs on the user's own machine. **It never checks out.**
+Kroger's public API. **It never checks out.** It runs two ways: locally (SQLite, one built-in user, no
+sign-in) and hosted (page on Vercel, API on Render, Supabase Postgres and Auth; see DEPLOY.md). Hosted
+mode is on when `SUPABASE_URL` and `DATABASE_URL` are set.
 
 ## Layout
 
@@ -17,6 +19,8 @@ backend/app/
   planner/     LLM client with model fallback (llm.py), prompts, plan/repair/swap
   shopping/    grocery list, pack sizes, Kroger API client, store inventory and cuisine staples, shopper
   hitl/        event shapes and the replayable event bus
+  auth.py      who is asking: the Supabase user, or the built-in user locally
+  db.py        all SQL, on SQLite or Postgres
 frontend/      Next.js 16 page (app/, components/, lib/)
 tests/         pytest; fakes.py holds the fake LLM, fake Kroger store and offline USDA table
 docs/          build-plan.md (spec), project-report.md
@@ -41,18 +45,24 @@ run is in progress (`runs.status` is `running` or `awaiting_hitl`).
 1. **No checkout path.** The app calls only Kroger's product search, store locations, sign-in and
    cart *add* endpoints (`shopping/kroger.py`). Never add a call that orders, checks out or touches
    payment, and never automate kroger.com or any other site's pages: only Kroger's public API.
-2. **Secrets stay in `.env`.** API keys never go in code, tests, docs, logs, commit messages or any
-   `NEXT_PUBLIC_*` variable (those ship to the browser). `.env` is gitignored and kept read-only.
-   Never overwrite it, e.g. with `cp .env.example .env`, when it already exists.
-3. **Kroger sign-in tokens stay private.** They live in `profiles/<user>/kroger_token.json` (mode
-   0600, gitignored), never in the database, checkpoints, logs or anything sent to the page. The
-   user signs in on Kroger's own page; MealCart never sees a password.
-4. **The LLM never does arithmetic.** Portions, macros, pack counts, prices and timings are computed
+2. **Secrets stay in `.env`** (locally) or the host's environment settings (Render, Vercel). API keys
+   never go in code, tests, docs, logs, commit messages or any `NEXT_PUBLIC_*` variable (those ship to
+   the browser). The one exception is Supabase's publishable key and URL: public by design, because
+   row-level security keeps every MealCart table closed to them. `.env` is gitignored and kept
+   read-only. Never overwrite it, e.g. with `cp .env.example .env`, when it already exists.
+3. **Kroger sign-in tokens stay private.** Hosted, they are encrypted (Fernet, `TOKEN_ENCRYPTION_KEY`)
+   before they reach the database; locally they live in `profiles/<user>/kroger_token.json` (mode 0600,
+   gitignored). Never in checkpoints, logs or anything sent to the page. The user signs in on Kroger's
+   own page; MealCart never sees a password.
+4. **Every request is a user.** Routes take the user from `auth.current_user` (the Supabase sign-in),
+   never from the request body. A run, cart record or token belonging to someone else is treated as
+   not existing (404, or a closed WebSocket). Keep the Supabase tables' row-level security on.
+5. **The LLM never does arithmetic.** Portions, macros, pack counts, prices and timings are computed
    in Python. Anything the LLM is told to respect is also checked in `nutrition/validator.py`.
-5. **Tests never call live services.** Use `tests/fakes.py` (`ScriptedLLM`, `FakeStore`,
+6. **Tests never call live services.** Use `tests/fakes.py` (`ScriptedLLM`, `FakeStore`,
    `fake_lookup`) and `httpx.MockTransport` for Kroger. Live AI calls spend a small free quota (about
    20 requests per Gemini model a day), and Kroger's daily limits are per app.
-6. **All Kroger API knowledge lives in `shopping/kroger.py`:** endpoints, scopes, field names and the
+7. **All Kroger API knowledge lives in `shopping/kroger.py`:** endpoints, scopes, field names and the
    JSON → `Candidate` mapping, tested on Kroger-shaped JSON in `tests/fixtures/kroger_*.json`. When
    Kroger's API changes, update the mapping and its fixture together.
 

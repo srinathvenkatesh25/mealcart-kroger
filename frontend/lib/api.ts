@@ -1,8 +1,42 @@
+import { accessToken } from "./supabase";
 import type { KrogerStatus, KrogerStore, MealSpec, RunRow } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export class ApiError extends Error {}
+
+/** fetch() to MealCart's API with the signed-in user's token (none in local mode). */
+async function api(path: string, init: RequestInit = {}): Promise<Response> {
+  const token = await accessToken();
+  const headers = new Headers(init.headers);
+  if (token) headers.set("authorization", `Bearer ${token}`);
+  return fetch(`${API_URL}${path}`, { ...init, headers });
+}
+
+/**
+ * Wait for the API to answer. Hosted on Render's free plan it sleeps when nobody uses it and takes about a
+ * minute to wake; `onWaiting` is told once it's slower than a normal answer. Gives up after `limitMs`.
+ */
+export async function waitForServer(onWaiting: () => void, limitMs = 90_000): Promise<boolean> {
+  const started = Date.now();
+  let told = false;
+  while (Date.now() - started < limitMs) {
+    try {
+      const resp = await fetch(`${API_URL}/health`, { cache: "no-store" });
+      if (resp.ok) return true;
+    } catch {
+      // asleep or starting: try again
+    }
+    if (!told && Date.now() - started > 1500) { onWaiting(); told = true; }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  return false;
+}
+
+/** Keep the hosted API awake while a run is open (it sleeps after 15 minutes without requests). */
+export function pingServer(): void {
+  fetch(`${API_URL}/health`, { cache: "no-store" }).catch(() => undefined);
+}
 
 async function asJson<T>(resp: Response): Promise<T> {
   if (resp.ok) return resp.json() as Promise<T>;
@@ -23,7 +57,7 @@ async function asJson<T>(resp: Response): Promise<T> {
 export async function startRun(body: MealSpec | { text: string; store_id?: string | null; store_name?: string }): Promise<{ run_id: string }> {
   let resp: Response;
   try {
-    resp = await fetch(`${API_URL}/api/runs`, {
+    resp = await api("/api/runs", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -35,7 +69,7 @@ export async function startRun(body: MealSpec | { text: string; store_id?: strin
 }
 
 export async function getRun(runId: string): Promise<RunRow | null> {
-  const resp = await fetch(`${API_URL}/api/runs/${runId}`);
+  const resp = await api(`/api/runs/${runId}`);
   if (resp.status === 404) return null;
   return asJson(resp);
 }
@@ -44,24 +78,27 @@ export function eventsUrl(runId: string, since: number): string {
   return `${API_URL.replace(/^http/, "ws")}/api/runs/${runId}/events?since=${since}`;
 }
 
-/** Where the "Connect Kroger" button goes: the server redirects to Kroger's own sign-in page. */
-export const krogerLoginUrl = `${API_URL}/api/kroger/login`;
+/** Kroger's sign-in page for this user; the page sends the browser there. */
+export async function krogerLoginUrl(): Promise<string> {
+  const { url } = await asJson<{ url: string }>(await api("/api/kroger/login", { method: "POST" }));
+  return url;
+}
 
 export async function krogerStatus(): Promise<KrogerStatus> {
-  return asJson(await fetch(`${API_URL}/api/kroger/status`));
+  return asJson(await api(`/api/kroger/status`));
 }
 
 export async function krogerStores(zip: string): Promise<KrogerStore[]> {
-  return asJson(await fetch(`${API_URL}/api/kroger/stores?zip=${encodeURIComponent(zip)}`));
+  return asJson(await api(`/api/kroger/stores?zip=${encodeURIComponent(zip)}`));
 }
 
 export async function krogerDisconnect(): Promise<void> {
-  await asJson(await fetch(`${API_URL}/api/kroger/disconnect`, { method: "POST" }));
+  await asJson(await api(`/api/kroger/disconnect`, { method: "POST" }));
 }
 
 /** Whether a store's products can be searched (some Kroger-family stores have no online catalog). */
 export async function krogerStoreOnline(id: string): Promise<boolean> {
-  const body = await asJson<{ online: boolean }>(await fetch(`${API_URL}/api/kroger/stores/${encodeURIComponent(id)}/check`));
+  const body = await asJson<{ online: boolean }>(await api(`/api/kroger/stores/${encodeURIComponent(id)}/check`));
   return body.online;
 }
 
@@ -73,10 +110,10 @@ export interface HeldCart {
 
 /** What MealCart has added to the Kroger cart, from its own record (Kroger's cart can't be read). */
 export async function krogerHeldCart(): Promise<HeldCart> {
-  return asJson(await fetch(`${API_URL}/api/kroger/cart`));
+  return asJson(await api(`/api/kroger/cart`));
 }
 
 /** The user emptied the cart on kroger.com (Kroger's API can't remove items): reset MealCart's record. */
 export async function krogerCartCleared(): Promise<{ forgotten: number; cart_url: string }> {
-  return asJson(await fetch(`${API_URL}/api/kroger/cart/cleared`, { method: "POST" }));
+  return asJson(await api(`/api/kroger/cart/cleared`, { method: "POST" }));
 }
