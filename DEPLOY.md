@@ -60,7 +60,23 @@ Do the steps in this order: each one needs an address from the one before.
 
 4. Deploy and note the address, e.g. `https://mealcart.vercel.app`.
 
-## 4. Connect them
+## 4. Sign-in for other people
+
+Supabase's built-in email only sends sign-in links to your own Supabase team's addresses, a few per hour.
+Anyone else needs one of these (both free):
+
+- **Google sign-in (recommended).** No email sending, and one click for users.
+  1. In Google Cloud Console, create an OAuth client of type **Web application**.
+  2. Add `https://pndpxnfluwnqsmvaagtw.supabase.co/auth/v1/callback` as an authorized redirect URI.
+  3. In Supabase, open Authentication, then Sign In / Providers, then **Google**. Paste the client ID and
+     secret, and enable it.
+
+  The page's **Continue with Google** button then works.
+- **Email links for everyone.** Set up custom SMTP with a free email service, such as Resend or Brevo, under
+  Authentication, then Emails, then SMTP Settings. This needs a domain you control. The default limit is then
+  30 emails an hour.
+
+## 5. Connect them
 
 - **Render:** set `WEB_ORIGINS` to the Vercel address (no trailing slash) and save; Render redeploys.
 - **Supabase:** open Authentication, then URL Configuration. Set **Site URL** to the Vercel address, and add
@@ -68,9 +84,9 @@ Do the steps in this order: each one needs an address from the one before.
 - **Kroger:** on developer.kroger.com, add `https://<your-render-name>.onrender.com/api/kroger/callback` to your
   app's redirect URIs. Keep the localhost one for local runs.
 
-## 5. Check it
+## 6. Check it
 
-1. Open the Vercel address, enter your email, and click the link in the email.
+1. Open the Vercel address and sign in with Google, or with an email link to your own address.
 2. Under **Your Kroger store**, click **Connect Kroger**, sign in on Kroger, and you land back on MealCart
    showing "Connected".
 3. Find stores, pick yours, plan a week, approve, then check kroger.com/cart.

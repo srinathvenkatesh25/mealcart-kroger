@@ -67,6 +67,14 @@ function SignIn() {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  async function google() {
+    setError(null);
+    const { error: err } = await supabase!.auth.signInWithOAuth({
+      provider: "google", options: { redirectTo: window.location.origin },
+    });
+    if (err) setError(err.message);
+  }
+
   async function send(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -82,6 +90,8 @@ function SignIn() {
       <p className="wordmark">MealCart</p>
       <h1>A week of meals that hits your numbers.</h1>
       <p>Sign in to plan your week around your Kroger store.</p>
+      <button type="button" className="btn btn-primary" onClick={google}>Continue with Google</button>
+      <p className="muted">or get a sign-in link by email</p>
       {sent ? (
         <p className="notice" role="status">Check {email} for a sign-in link. You can close this tab.</p>
       ) : (
@@ -90,7 +100,7 @@ function SignIn() {
             <span>Email</span>
             <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
           </label>
-          <button className="btn btn-primary" type="submit">Email me a sign-in link</button>
+          <button className="btn btn-quiet" type="submit">Email me a sign-in link</button>
           {error && <p className="form-error" role="alert">{error}</p>}
         </form>
       )}
