@@ -80,33 +80,61 @@ class Store:
 
 
 # --- sign-in tokens ---------------------------------------------------------------------------
-class TokenStore:
-    """The user's Kroger tokens, in a file only this user can read (profiles/ is gitignored).
+# A refresh token can add to the user's cart: never logged, never sent to the page. Locally it's a file only
+# this user can read; hosted, it's encrypted (Fernet, TOKEN_ENCRYPTION_KEY) before it reaches the database.
 
-    Never in the database, a checkpoint or a log: a refresh token can add to the user's cart.
-    """
+class TokenStore:
+    """Local mode: the tokens in a private file (profiles/ is gitignored)."""
 
     def __init__(self, path: Path):
         self.path = path
 
-    def load(self) -> dict | None:
+    async def load(self) -> dict | None:
         try:
             return json.loads(self.path.read_text())
         except (FileNotFoundError, ValueError):
             return None
 
-    def save(self, tokens: dict) -> None:
+    async def save(self, tokens: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
             json.dump(tokens, f)
 
-    def clear(self) -> None:
+    async def clear(self) -> None:
         self.path.unlink(missing_ok=True)
 
 
-def token_store(user_id: str, settings: Settings | None = None) -> TokenStore:
+class DbTokenStore:
+    """Hosted: the tokens encrypted in the database, one row per user."""
+
+    def __init__(self, user_id: str, key: str):
+        from cryptography.fernet import Fernet
+        self.user_id, self.fernet = user_id, Fernet(key.encode())
+
+    async def load(self) -> dict | None:
+        from cryptography.fernet import InvalidToken
+        ciphertext = await db.get_kroger_token(self.user_id)
+        if ciphertext is None:
+            return None
+        try:
+            return json.loads(self.fernet.decrypt(ciphertext.encode()))
+        except (InvalidToken, ValueError):          # key rotated or row damaged: connect again
+            return None
+
+    async def save(self, tokens: dict) -> None:
+        await db.put_kroger_token(self.user_id, self.fernet.encrypt(json.dumps(tokens).encode()).decode())
+
+    async def clear(self) -> None:
+        await db.delete_kroger_token(self.user_id)
+
+
+def token_store(user_id: str, settings: Settings | None = None) -> "TokenStore | DbTokenStore":
     s = settings or get_settings()
+    if s.token_encryption_key:
+        return DbTokenStore(user_id, s.token_encryption_key)
+    if s.supabase_url:
+        raise KrogerAuthError("The server isn't set up to keep Kroger sign-ins: TOKEN_ENCRYPTION_KEY is missing.")
     return TokenStore(Path(s.profile_root) / user_id / "kroger_token.json")
 
 
@@ -179,11 +207,11 @@ def to_store(loc: dict) -> Store:
 # --- the client -------------------------------------------------------------------------------
 class KrogerClient:
     def __init__(self, settings: Settings | None = None, *, http: httpx.AsyncClient | None = None,
-                 tokens: TokenStore | None = None):
+                 tokens: "TokenStore | DbTokenStore | None" = None, user_id: str | None = None):
         self.s = settings or get_settings()
         self.base = BASE_URLS.get(self.s.kroger_env, BASE_URLS["certification"])
         self.http = http or httpx.AsyncClient(timeout=TIMEOUT_S)
-        self.tokens = tokens or token_store(self.s.single_user_id, self.s)
+        self.tokens = tokens or token_store(user_id or self.s.single_user_id, self.s)
         self._app_token: tuple[str, float] | None = None
         self._lock = asyncio.Lock()
 
@@ -191,9 +219,8 @@ class KrogerClient:
     def configured(self) -> bool:
         return bool(self.s.kroger_client_id and self.s.kroger_client_secret)
 
-    @property
-    def connected(self) -> bool:
-        return bool((self.tokens.load() or {}).get("refresh_token"))
+    async def is_connected(self) -> bool:
+        return bool((await self.tokens.load() or {}).get("refresh_token"))
 
     def _basic(self) -> str:
         raw = f"{self.s.kroger_client_id}:{self.s.kroger_client_secret}".encode()
@@ -227,27 +254,27 @@ class KrogerClient:
     async def finish_login(self, code: str) -> None:
         body = await self._token_request({"grant_type": "authorization_code", "code": code,
                                           "redirect_uri": self.s.kroger_redirect_uri})
-        self._save_user_tokens(body)
+        await self._save_user_tokens(body)
 
-    def _save_user_tokens(self, body: dict) -> None:
-        old = self.tokens.load() or {}
-        self.tokens.save({"access_token": body["access_token"],
+    async def _save_user_tokens(self, body: dict) -> None:
+        old = await self.tokens.load() or {}
+        await self.tokens.save({"access_token": body["access_token"],
                           "refresh_token": body.get("refresh_token") or old.get("refresh_token"),
                           "expires_at": time.time() + float(body.get("expires_in", 1800))})
 
     async def user_token(self) -> str:
         async with self._lock:
-            t = self.tokens.load()
+            t = await self.tokens.load()
             if not t or not t.get("refresh_token"):
                 raise KrogerAuthError("Connect your Kroger account first (Connect Kroger on the form).")
             if t.get("expires_at", 0) > time.time() + 30:
                 return t["access_token"]
             body = await self._token_request({"grant_type": "refresh_token", "refresh_token": t["refresh_token"]})
-            self._save_user_tokens(body)
+            await self._save_user_tokens(body)
             return body["access_token"]
 
-    def disconnect(self) -> None:
-        self.tokens.clear()
+    async def disconnect(self) -> None:
+        await self.tokens.clear()
 
     # calls
     def _raise_for(self, r: httpx.Response) -> None:
@@ -307,9 +334,9 @@ class KrogerClient:
                                     headers={"Authorization": f"Bearer {await self.user_token()}",
                                              "Content-Type": "application/json"})
             if r.status_code == 401 and attempt == 0:   # access token went stale: refresh and retry once
-                t = self.tokens.load() or {}
+                t = await self.tokens.load() or {}
                 t["expires_at"] = 0
-                self.tokens.save(t)
+                await self.tokens.save(t)
                 continue
             self._raise_for(r)
             return

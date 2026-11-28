@@ -109,7 +109,7 @@ async def test_sign_in_saves_tokens_privately_and_cart_add_sends_one_batch(world
     await client.finish_login("the-code")
     path = tmp_path / "kroger_token.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert client.connected
+    assert await client.is_connected()
     await client.add_to_cart([("0081032801002", 2), ("0001111041700", 1)])
     put = [r for r in fake.requests if r.url.path.endswith("/cart/add")][0]
     assert put.method == "PUT"
@@ -121,10 +121,10 @@ async def test_sign_in_saves_tokens_privately_and_cart_add_sends_one_batch(world
 
 async def test_expired_user_token_is_refreshed_before_the_cart_call(world, tmp_path):
     fake, client = world
-    client.tokens.save({"access_token": "old", "refresh_token": "refresh-1", "expires_at": time.time() - 5})
+    await client.tokens.save({"access_token": "old", "refresh_token": "refresh-1", "expires_at": time.time() - 5})
     await client.add_to_cart([("0081032801002", 1)])
     assert fake.token_grants == ["refresh_token"]
-    assert client.tokens.load()["refresh_token"] == "refresh-1"    # kept when Kroger doesn't send a new one
+    assert (await client.tokens.load())["refresh_token"] == "refresh-1"    # kept when Kroger doesn't send a new one
 
 
 async def test_daily_limit_and_rejected_requests_become_clear_errors(world):
@@ -132,7 +132,7 @@ async def test_daily_limit_and_rejected_requests_become_clear_errors(world):
     fake.product_status = 429
     with pytest.raises(KrogerQuotaError, match="daily limit"):
         await client.search("01400943", "ghee", "ghee")
-    client.tokens.save({"access_token": "a", "refresh_token": "r", "expires_at": time.time() + 999})
+    await client.tokens.save({"access_token": "a", "refresh_token": "r", "expires_at": time.time() + 999})
     fake.cart_status = 401
     with pytest.raises(KrogerAuthError, match="Connect Kroger again"):
         await client.add_to_cart([("1", 1)])

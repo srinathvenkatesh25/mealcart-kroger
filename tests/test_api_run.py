@@ -3,7 +3,7 @@
 No live LLM, USDA or Kroger calls.
 """
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 import pytest
 from fastapi.testclient import TestClient
@@ -56,6 +56,14 @@ SPEC = MealSpec(zip_code="12345", days=1, include_snacks=False, macros={"calorie
                 store_id="01400943", store_name="Kroger - Champaign").model_dump()
 
 
+@contextmanager
+def open_events(client, run_id: str, since: int = 0, token: str = ""):
+    """The run's event stream, signed in first (local mode: an empty token is the built-in user)."""
+    with client.websocket_connect(f"/api/runs/{run_id}/events?since={since}") as ws:
+        ws.send_json({"type": "auth", "token": token})
+        yield ws
+
+
 def receive_until(ws, wanted: str, limit: int = 200) -> tuple[dict, list[dict]]:
     seen = []
     for _ in range(limit):
@@ -80,7 +88,7 @@ def test_full_run_sends_to_the_kroger_cart_after_approval():
     world = World()
     with TestClient(create_app(world.deps())) as client:
         run_id = start(client)
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             plan, seen = receive_until(ws, "plan.ready")
             assert plan["per_day"]["Monday"]["calories"] > 0 and len(plan["grocery_list"]["items"]) == 7
             monday = plan["per_meal"]["Monday"]            # one entry per meal, with its ingredients
@@ -115,7 +123,7 @@ def test_missing_cuisine_staples_are_asked_about_before_planning():
     world = World()
     with TestClient(create_app(world.deps())) as client:
         run_id = start(client, {**SPEC, "cuisines": ["Indian"]})
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             gap, seen = receive_until(ws, "hitl.required")
             assert gap["kind"] == "cuisine_gap"
             assert "Indian at Kroger - Champaign" in gap["prompt"] and "paneer" in gap["prompt"]
@@ -135,7 +143,7 @@ def test_cuisine_gap_substitute_tells_the_planner_what_not_to_use():
     world = World()
     with TestClient(create_app(world.deps())) as client:
         run_id = start(client, {**SPEC, "cuisines": ["Indian"]})
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             gap, _ = receive_until(ws, "hitl.required")
             ws.send_json({"type": "hitl.response", "kind": "cuisine_gap", "value": "substitute",
                           "event_id": gap["event_id"]})
@@ -155,7 +163,7 @@ def test_an_item_the_store_does_not_sell_is_replanned_before_approval():
     world.make_llm = lambda: _with(world, {"repair": [week(no_onion_day)]})
     with TestClient(create_app(world.deps())) as client:
         run_id = start(client)
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             plan, seen = receive_until(ws, "plan.ready")
             progress = [m["message"] for m in seen if m["type"] == "run.progress"]
             assert any(p.startswith("Not sold at Kroger - Champaign: onion") for p in progress)
@@ -175,7 +183,7 @@ def test_edit_grocery_list_at_approval():
     world = World()
     with TestClient(create_app(world.deps())) as client:
         run_id = start(client)
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             plan, _ = receive_until(ws, "plan.ready")
             receive_until(ws, "hitl.required")
             edited = plan["grocery_list"]
@@ -190,7 +198,7 @@ def test_reject_cancels_without_shopping():
     world = World()
     with TestClient(create_app(world.deps())) as client:
         run_id = start(client)
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             receive_until(ws, "hitl.required")
             ws.send_json({"type": "hitl.response", "kind": "plan_approval", "value": "rejected"})
             msg = ws.receive_json()
@@ -204,10 +212,10 @@ def test_reconnect_replays_missed_events():
     world = World()
     with TestClient(create_app(world.deps())) as client:
         run_id = start(client)
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             _, first = receive_until(ws, "hitl.required")
         cut = first[1]["seq"]  # pretend we only saw the first two events
-        with client.websocket_connect(f"/api/runs/{run_id}/events?since={cut}") as ws:
+        with open_events(client, run_id, since=cut) as ws:
             approval, replayed = receive_until(ws, "hitl.required")
         assert [m["seq"] for m in replayed] == [m["seq"] for m in first if m["seq"] > cut]
         assert client.get(f"/api/runs/{run_id}").json()["last_seq"] == first[-1]["seq"]
@@ -217,12 +225,12 @@ def test_approval_survives_server_restart():
     world = World()
     with TestClient(create_app(world.deps())) as client:
         run_id = start(client)
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             receive_until(ws, "hitl.required")
     # server stopped while waiting for approval; a new process starts
     with TestClient(create_app(world.deps())) as client:
         assert client.get(f"/api/runs/{run_id}").json()["status"] == "awaiting_hitl"
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             again, _ = receive_until(ws, "hitl.required")  # re-asked from the database
             assert again["kind"] == "plan_approval"
             ws.send_json({"type": "hitl.response", "kind": "plan_approval", "value": "approved"})
@@ -240,7 +248,7 @@ def test_kroger_sign_in_failure_is_reported_not_silent():
     world.store.add_to_cart = expired
     with TestClient(create_app(world.deps())) as client:
         run_id = start(client)
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             receive_until(ws, "hitl.required")
             ws.send_json({"type": "hitl.response", "kind": "plan_approval", "value": "approved"})
             msg = ws.receive_json()
@@ -254,7 +262,7 @@ def test_without_a_store_the_run_plans_but_says_so():
     world = World()
     with TestClient(create_app(world.deps())) as client:
         run_id = start(client, {**SPEC, "store_id": None, "store_name": ""})
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             plan, seen = receive_until(ws, "plan.ready")
         assert "No Kroger store chosen: planning without a store check" in [m.get("message") for m in seen]
         assert world.opened == 0
@@ -275,7 +283,7 @@ def test_swap_a_meal_before_approving():
     world = World()
     with TestClient(create_app(world.deps())) as client:
         run_id = start(client)
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             first_plan, _ = receive_until(ws, "plan.ready")
             assert "masoor_dal" in str(first_plan["meal_plan"]["days"][0]["meals"][2])
             receive_until(ws, "hitl.required")
@@ -313,7 +321,7 @@ def test_swap_of_missing_meal_asks_again_without_llm():
     world = World()
     with TestClient(create_app(world.deps())) as client:
         run_id = start(client)
-        with client.websocket_connect(f"/api/runs/{run_id}/events") as ws:
+        with open_events(client, run_id) as ws:
             receive_until(ws, "hitl.required")
             ws.send_json({"type": "hitl.response", "kind": "plan_approval",
                           "value": {"swap": {"day": "Friday", "slot": "dinner"}}})  # 1-day plan

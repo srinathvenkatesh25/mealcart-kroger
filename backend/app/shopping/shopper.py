@@ -64,7 +64,7 @@ class KrogerSite:
 async def open_kroger(spec: MealSpec):
     if not spec.store_id:
         raise KrogerError("Pick your Kroger store on the form first.")
-    client = KrogerClient()
+    client = KrogerClient(user_id=spec.user_id)
     try:
         yield KrogerSite(client, spec.store_id, spec.store_name or "Kroger")
     finally:

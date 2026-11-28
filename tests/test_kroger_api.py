@@ -27,12 +27,12 @@ def app_with(tmp_path, fake=None, **settings):
 def test_status_login_and_callback_save_the_sign_in(tmp_path):
     app, make, fake = app_with(tmp_path)
     with TestClient(app) as client:
-        app.state.make_kroger = make
+        app.state.make_kroger = lambda user: make()
         assert client.get("/api/kroger/status").json() == {"configured": True, "connected": False,
                                                            "env": "certification"}
-        go = client.get("/api/kroger/login", follow_redirects=False)
-        assert go.status_code == 307
-        url = urlparse(go.headers["location"])
+        go = client.post("/api/kroger/login")
+        assert go.status_code == 200
+        url = urlparse(go.json()["url"])
         assert url.netloc == "api-ce.kroger.com" and url.path.endswith("/connect/oauth2/authorize")
         state = parse_qs(url.query)["state"][0]
 
@@ -48,8 +48,8 @@ def test_status_login_and_callback_save_the_sign_in(tmp_path):
 def test_callback_with_a_wrong_state_is_refused(tmp_path):
     app, make, fake = app_with(tmp_path)
     with TestClient(app) as client:
-        app.state.make_kroger = make
-        client.get("/api/kroger/login", follow_redirects=False)
+        app.state.make_kroger = lambda user: make()
+        client.post("/api/kroger/login")
         back = client.get("/api/kroger/callback?code=abc&state=forged", follow_redirects=False)
         assert back.headers["location"].endswith("/?kroger=failed")
         assert fake.token_grants == []                      # the code was never exchanged
@@ -60,17 +60,17 @@ def test_callback_with_a_wrong_state_is_refused(tmp_path):
 def test_login_without_app_credentials_says_what_to_set(tmp_path):
     app, _, fake = app_with(tmp_path)
     with TestClient(app) as client:
-        app.state.make_kroger = lambda: KrogerClient(
+        app.state.make_kroger = lambda user: KrogerClient(
             Settings(_env_file=None), tokens=TokenStore(tmp_path / "t.json"),
             http=httpx.AsyncClient(transport=httpx.MockTransport(fake.handler)))
-        r = client.get("/api/kroger/login", follow_redirects=False)
+        r = client.post("/api/kroger/login")
         assert r.status_code == 400 and "KROGER_CLIENT_ID" in r.json()["detail"]
 
 
 def test_stores_near_a_zip(tmp_path):
     app, make, _ = app_with(tmp_path)
     with TestClient(app) as client:
-        app.state.make_kroger = make
+        app.state.make_kroger = lambda user: make()
         stores = client.get("/api/kroger/stores?zip=61820").json()
         assert stores[0] == {"id": "01400943", "name": "Kroger - Champaign", "chain": "KROGER",
                              "address": "2021 S Neil St, Champaign, IL, 61820"}
@@ -82,7 +82,7 @@ def test_cleared_on_kroger_resets_mealcarts_record_without_calling_kroger(tmp_pa
     from app import db
     app, make, fake = app_with(tmp_path)
     with TestClient(app) as client:
-        app.state.make_kroger = make
+        app.state.make_kroger = lambda user: make()
         asyncio.run(db.record_cart_sends("run_1", "user_default", [("eggs", "111", "Eggs 12 ct", 2),
                                                                    ("paneer", "222", "Nanak Paneer", 1)]))
         asyncio.run(db.record_cart_sends("run_2", "user_default", [("eggs", "111", "Eggs 12 ct", 1)]))

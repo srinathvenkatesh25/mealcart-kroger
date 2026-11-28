@@ -1,6 +1,7 @@
 """WS /api/runs/{run_id}/events?since=<seq> — live events in, answers out.
 
-Client → server:  {"type": "hitl.response", "kind": "...", "value": ..., "event_id"?: "..."}
+Client → server:  first {"type": "auth", "token": "<Supabase access token>"} (empty in local mode), then
+                  {"type": "hitl.response", "kind": "...", "value": ..., "event_id"?: "..."}
   plan_approval values: "approved" | "rejected" | {"edit": GroceryList}
                         | {"swap": {"day": "Tuesday", "slot": "dinner", "reason"?: "...", "avoid"?: ["paneer"]}}
 Server → client:  the events in hitl/events.py, plus {"type": "hitl.rejected", "reason"} for
@@ -14,6 +15,7 @@ import contextlib
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app import db
+from app.auth import user_for_token
 from app.hitl import events
 
 router = APIRouter()
@@ -22,10 +24,19 @@ router = APIRouter()
 @router.websocket("/api/runs/{run_id}/events")
 async def run_events(ws: WebSocket, run_id: str, since: int = 0) -> None:
     state = ws.app.state
-    if await db.get_run(run_id) is None:
+    await ws.accept()
+    # Sign-in first: nothing is replayed until the token is checked and the run is the user's own.
+    try:
+        first = await asyncio.wait_for(ws.receive_json(), timeout=10)
+        user = await user_for_token(str(first.get("token") or "")) if first.get("type") == "auth" else None
+    except Exception:
+        user = None
+    if user is None:
+        await ws.close(code=4401)
+        return
+    if await db.run_owner(run_id) != user:
         await ws.close(code=4404)
         return
-    await ws.accept()
     ctx = state.registry.get(run_id)
     queue = ctx.bus.subscribe()  # subscribe before replay so nothing falls in between
     last_sent = since

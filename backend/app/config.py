@@ -54,6 +54,14 @@ class Settings(BaseSettings):
     kroger_redirect_uri: str = "http://localhost:8000/api/kroger/callback"
     profile_root: str = "profiles"   # per-user private files: the Kroger sign-in tokens
     database_path: str = "./mealcart.db"
+    # Hosted: Supabase Postgres (the pooler's session-mode connection string, with the database password).
+    # Empty = local SQLite at database_path / checkpoint_path.
+    database_url: str = ""
+    # Hosted: Supabase Auth checks each request's sign-in. Empty = local mode with one built-in user.
+    supabase_url: str = ""
+    supabase_anon_key: str = ""          # public by design; sent with the sign-in check
+    # Encrypts each user's Kroger tokens in the database (Fernet key; see DEPLOY.md to generate one).
+    token_encryption_key: str = ""
     checkpoint_path: str = "./checkpoints.db"
     single_user_id: str = "user_default"
     web_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
