@@ -225,6 +225,12 @@ def _insert_ignore(conn: _Conn, table: str, cols: Sequence[str]) -> str:
 RUN_JSON_FIELDS = ("meal_spec_json", "meal_plan_json", "grocery_list_json", "cart_report_json", "nutrition_json")
 
 
+def _statements(script: str) -> list[str]:
+    """A SQL script as single statements, without `--` comments (the schema has no ';' inside strings)."""
+    lines = [line.split("--", 1)[0] for line in script.splitlines()]
+    return [st.strip() for st in "\n".join(lines).split(";") if st.strip()]
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -235,7 +241,8 @@ async def init_db() -> None:
     settings = get_settings()
     async with _connect() as db:
         if db.pg:
-            await db.raw.execute(SCHEMA)
+            for statement in _statements(SCHEMA):      # Postgres takes one statement per call
+                await db.raw.execute(statement)
             for table in TABLES:
                 await db.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
         else:

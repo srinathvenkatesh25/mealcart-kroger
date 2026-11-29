@@ -48,6 +48,7 @@ async def test_round_trip_on_postgres(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://hosted.test")       # hosted mode: no built-in user
     get_settings.cache_clear()
     user = f"test-{uuid.uuid4().hex[:8]}"
+    run_id = None
     try:
         await db.init_db()
         await db.ensure_user(user)
@@ -75,7 +76,14 @@ async def test_round_trip_on_postgres(monkeypatch):
             for table, col in (("cart_sends", "user_id"), ("kroger_tokens", "user_id"), ("llm_calls", "run_id"),
                                ("hitl_events", "run_id"), ("runs", "user_id"), ("users", "id")):
                 value = run_id if col == "run_id" else user
-                await conn.execute(f"DELETE FROM {table} WHERE {col} = ?", (value,))
+                if value is not None:
+                    await conn.execute(f"DELETE FROM {table} WHERE {col} = ?", (value,))
             await conn.execute("DELETE FROM kroger_cache WHERE key = ?", (f"{user}|eggs",))
         await db.close()
         get_settings.cache_clear()
+
+
+def test_schema_splits_into_single_statements_for_postgres():
+    statements = db._statements(db.SCHEMA)
+    assert all(";" not in s and "--" not in s for s in statements)
+    assert sum(s.startswith("CREATE TABLE") for s in statements) == len(db.TABLES)
