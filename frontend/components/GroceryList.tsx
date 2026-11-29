@@ -30,8 +30,14 @@ export default function GroceryList({ list, editable, removed, onToggle }: {
               ) : (
                 <span className="grocery-name">{name(item.name)}</span>
               )}
-              <span className="grocery-qty mono">{item.purchase_qty}</span>
-              {item.substitutes.length > 0 && (
+              <span className="grocery-qty mono">
+                {item.est_price_usd !== null ? `$${item.est_price_usd.toFixed(2)}` : item.purchase_qty}
+              </span>
+              {item.product ? (
+                <span className="grocery-subs">
+                  {item.product.name} · {item.product.size} × {item.product.packs}
+                </span>
+              ) : item.substitutes.length > 0 && (
                 <span className="grocery-subs">or {item.substitutes.slice(0, 2).map(name).join(", ")}</span>
               )}
             </li>

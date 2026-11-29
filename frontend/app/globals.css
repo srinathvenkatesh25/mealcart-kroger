@@ -1975,3 +1975,15 @@ dialog.activity-drawer .feed ol {
   font-size: 0.875rem;
   color: var(--steel);
 }
+
+.store-confirm {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 0.875rem;
+  margin-top: 6px;
+}
+
+.store-confirm input {
+  margin-top: 3px;
+}

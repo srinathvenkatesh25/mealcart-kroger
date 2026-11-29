@@ -22,6 +22,8 @@ EACH_GRAMS = {
     "apple": 180, "lemon": 60, "lime": 45, "bell_pepper": 160, "cucumber": 300, "garlic": 50,
     "avocado": 200, "cauliflower": 600, "cabbage": 900, "cilantro": 60, "spinach": 280,
     "orange": 140, "mango": 330, "eggplant": 450, "zucchini": 200,
+    # Produce Kroger sells "each" by weight (checked against a live Kroger cart, 2026-11-28)
+    "jalapeno": 15, "poblano_pepper": 120, "serrano_pepper": 6, "ginger": 60, "lime_each": 45,
 }
 
 SPICE_TERMS = ("turmeric", "cumin", "coriander_powder", "coriander_seed", "garam_masala", "chili_powder",

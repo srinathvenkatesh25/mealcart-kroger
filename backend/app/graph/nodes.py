@@ -21,9 +21,8 @@ from app.nutrition.usda import UnknownIngredientError
 from app.planner import planner
 from app.models import GroceryList
 from app.planner.llm import LLMOutputError, LLMQuotaError, LLMTooLargeError
-from app.shopping import consolidator, inventory as inv, kroger, shopper
+from app.shopping import consolidator, inventory as inv, shopper
 from app.shopping.kroger import KrogerError
-from app.shopping.packs import packs_needed
 
 MAX_REPAIR_ATTEMPTS = 3
 
@@ -180,34 +179,38 @@ async def consolidate(state: RunState, config: RunnableConfig) -> RunState:
 
 
 async def stock_check(state: RunState, config: RunnableConfig) -> RunState:
-    """Search every grocery item at the store before approval: real prices, and items the store doesn't
-    sell go back to the planner (while repair rounds remain)."""
-    _, lookup, emit = _deps(config)
+    """Pick the actual Kroger product for every grocery item before approval (one LLM call), so the list
+    you approve shows the products, pack counts and prices that will go into the cart. Items the store
+    doesn't sell go back to the planner while repair rounds remain."""
+    llm, lookup, emit = _deps(config)
     spec, run_id, ctx, gl = state["spec"], state["run_id"], state.get("store"), state["grocery_list"]
     if ctx is None or not spec.store_id:
         return {}
     to_check = [i for i in gl.items if not ctx.sold_elsewhere(i.name)]
     try:
         async with config["configurable"]["open_site"](spec) as site:
-            results = await shopper.search_all(site, [i.name for i in to_check])
+            picked, unpicked = await shopper.pick_products(site, llm, to_check, run_id)
     except KrogerError as e:
         return await _kroger_failed(state, emit, e)
-    missing, priced, total, all_priced = [], {}, 0.0, True
-    for item, cands in zip(to_check, results):
-        ok = [c for c in cands if c.in_stock and c.price and kroger.names_food(c.name, item.name)]
-        if not ok:
-            if not any(c.in_stock and kroger.names_food(c.name, item.name) for c in cands):
-                missing.append(item.name)
-            all_priced = False
+    except (LLMQuotaError, LLMOutputError, LLMTooLargeError) as e:
+        return await _llm_failed(state, emit, e)
+    missing = [i.name for i in unpicked]
+    items = []
+    for item in gl.items:
+        cand = picked.get(item.name)
+        if cand is None:
+            items.append(item.model_copy(update={"product": None}))
             continue
-        cost = min(c.price * (packs_needed(item.total_grams, c.pack_grams) if c.pack_grams else 1) for c in ok)
-        priced[item.name] = round(cost, 2)
-        total += cost
-    items = [i.model_copy(update={"est_price_usd": priced.get(i.name, i.est_price_usd)}) for i in gl.items]
-    gl = gl.model_copy(update={"items": items, "est_total_usd": round(total, 2) if all_priced and priced else None})
+        product = shopper.as_product(item, cand)
+        cost = round(product.price_usd * product.packs, 2) if product.price_usd else None
+        items.append(item.model_copy(update={"product": product, "est_price_usd": cost}))
+    to_buy = [i for i in items if not ctx.sold_elsewhere(i.name)]
+    total = sum(i.est_price_usd or 0 for i in to_buy)
+    all_priced = all(i.est_price_usd is not None for i in to_buy)
+    gl = gl.model_copy(update={"items": items, "est_total_usd": round(total, 2) if to_buy and all_priced else None})
     await db.update_run(run_id, grocery_list_json=gl.model_dump())
-    est = f"; about ${total:.2f} at {ctx.store_name} prices" if priced else ""
-    await emit(events.progress(run_id, "stock", f"Checked {len(to_check)} items at {ctx.store_name}{est}"))
+    await emit(events.progress(run_id, "stock", f"Picked {len(picked)} of {len(to_check)} products at "
+                                                f"{ctx.store_name}; about ${total:.2f}"))
     if missing and state.get("repair_attempts", 0) < MAX_REPAIR_ATTEMPTS:
         ctx = ctx.model_copy(update={"unavailable": list(dict.fromkeys(ctx.unavailable + missing))})
         result = await validator.check(state["meal_plan"], spec, lookup, ctx)

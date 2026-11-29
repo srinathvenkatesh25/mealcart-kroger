@@ -16,7 +16,7 @@ from app.graph.state import RunState
 # App classes that may appear in checkpointed state.
 CHECKPOINT_TYPES = [("app.models", n) for n in (
     "MealSpec", "MacroTargets", "MealPlan", "DayPlan", "Meal", "Ingredient", "ValidationResult",
-    "GroceryList", "GroceryItem", "CartReport", "CartLine", "CoverageRow")] + [("app.shopping.inventory", "StoreContext")]
+    "GroceryList", "GroceryItem", "Product", "CartReport", "CartLine", "CoverageRow")] + [("app.shopping.inventory", "StoreContext")]
 
 
 def checkpoint_serde() -> JsonPlusSerializer:

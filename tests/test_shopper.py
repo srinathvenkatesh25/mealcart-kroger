@@ -133,15 +133,45 @@ async def test_a_product_without_a_upc_cannot_be_added_and_is_reported():
     assert any("Not found at Kroger - Champaign: paneer" in n for n in report.notes)
 
 
-async def test_produce_sold_by_weight_gets_a_note():
+async def test_produce_sold_by_weight_is_counted_in_pieces_and_odd_packs_get_a_note():
+    # A live Kroger cart counts "each" for these: 1 = one onion; a meat tray of unknown weight can be 10 lb.
     from app.shopping.kroger import Candidate
-    onions = Candidate(0, "Yellow Onions", "1 lb", 1.29, 453.6, "ct", True, upc="onion", sold_by="WEIGHT")
-    store = FakeStore({"onion": [onions]})
-    llm = ScriptedLLM({"pick": [shopper.Picks(picks=[shopper.Pick(item="onion", index=0)])]})
+    onions = Candidate(0, "Jumbo Yellow Onions", "each, about 150 g", 0.36, 150.0, "ct", True, upc="onion",
+                       sold_by="WEIGHT")
+    tray = Candidate(0, "Family Pack Chicken Thighs", "sold by weight, pack size varies", 2.29, None, "ct", True,
+                     upc="tray", sold_by="WEIGHT")
+    store = FakeStore({"onion": [onions], "chicken thigh": [tray]})
+    llm = ScriptedLLM({"pick": [shopper.Picks(picks=[shopper.Pick(item="onion", index=0),
+                                                     shopper.Pick(item="chicken_thigh", index=0)])]})
     report, _, _, _ = await run(store, llm, groceries=GroceryList(items=[
-        GroceryItem(name="onion", total_grams=900, purchase_qty="6")]))
-    assert store.cart == {"onion": 2}
-    assert any("sold by weight" in n for n in report.notes)
+        GroceryItem(name="onion", total_grams=550, purchase_qty="4"),
+        GroceryItem(name="chicken_thigh", total_grams=900, purchase_qty="2 lb")]))
+    assert store.cart == {"onion": 4, "tray": 1}                    # 550 g / 150 g a piece -> 4 onions
+    assert not any("Jumbo Yellow Onions" in n for n in report.notes)
+    assert any("Family Pack Chicken Thighs is sold by weight in packs of varying size" in n for n in report.notes)
+
+
+def test_weight_packs_of_unknown_size_are_offered_only_when_nothing_else_is_buyable():
+    from app.shopping.kroger import Candidate
+    tray = Candidate(0, "Chicken Breasts Family Pack", "sold by weight", 2.29, None, "ct", True, upc="t", sold_by="WEIGHT")
+    fixed = cand(1, "Kroger Chicken Breasts 1.5 lb", "1.5 lb", 6.99, 680)
+    shown, positions = shopper._buyable([tray, fixed])
+    assert [c.name for c in shown] == ["Kroger Chicken Breasts 1.5 lb"] and positions == [1]
+    shown, _ = shopper._buyable([tray])
+    assert [c.name for c in shown] == ["Chicken Breasts Family Pack"]
+
+
+async def test_products_approved_with_the_list_are_sent_without_a_new_search_or_pick():
+    from app.models import Product
+    store = FakeStore(CATALOG)
+    groceries = GroceryList(items=[GroceryItem(
+        name="paneer", total_grams=300, purchase_qty="11 oz",
+        product=Product(name="Nanak Paneer Cheese", size="12 oz", upc="upc-Nanak Paneer Cheese", price_usd=8.79,
+                        pack_grams=340.2, packs=1))])
+    llm = ScriptedLLM({})                                           # any LLM call would fail: none expected
+    report, complete, _, _ = await run(store, llm, groceries=groceries)
+    assert store.searched == [] and llm.calls == []
+    assert store.cart == {"upc-Nanak Paneer Cheese": 1} and complete
 
 
 def test_pick_prompt_asks_for_the_named_cut():

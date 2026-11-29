@@ -191,3 +191,22 @@ async def test_a_store_whose_searches_return_nothing_has_no_catalog(tmp_path):
     assert await client.has_catalog("09000290") is False
     assert await client.has_catalog("02100946") is True
     await client.aclose()
+
+
+def test_weight_items_are_priced_per_piece_and_pickup_is_required():
+    payload = {"data": [
+        {"upc": "1", "description": "Jumbo Yellow Onions", "items": [{"size": "1 lb", "soldBy": "WEIGHT",
+         "price": {"regular": 1.09}, "fulfillment": {"curbside": True, "inStore": True}}]},
+        {"upc": "2", "description": "Fresh Bunch of Bananas - 5-7 Bananas", "items": [{"size": "1 lb",
+         "soldBy": "WEIGHT", "price": {"regular": 0.49}, "fulfillment": {"curbside": True}}]},
+        {"upc": "3", "description": "Heritage Farm Boneless Skinless Chicken Breasts", "items": [{"size": "1 lb",
+         "soldBy": "WEIGHT", "price": {"regular": 2.29}, "fulfillment": {"curbside": True}}]},
+        {"upc": "4", "description": "Store Onions In Store Only", "items": [{"size": "3 lb",
+         "price": {"regular": 2.89}, "fulfillment": {"curbside": False, "inStore": True}}]},
+    ]}
+    onion, bananas = kroger.to_candidates(payload, "onion")[0], kroger.to_candidates(payload, "banana")[1]
+    assert onion.pack_grams == 150 and onion.price == round(1.09 * 150 / 453.592, 2)   # about $0.36 an onion
+    assert bananas.pack_grams == 450 and bananas.size == "each, about 450 g"            # a bunch counts as one
+    chicken = kroger.to_candidates(payload, "chicken_breast_boneless_skinless")[2]
+    assert chicken.pack_grams is None and chicken.size == "sold by weight, pack size varies"
+    assert kroger.to_candidates(payload, "onion")[3].in_stock is False                    # not available for pickup

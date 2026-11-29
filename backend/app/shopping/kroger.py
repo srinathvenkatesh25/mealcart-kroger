@@ -32,7 +32,7 @@ import httpx
 from app import db
 from app.config import Settings, get_settings
 from app.nutrition.maps import _tokens
-from app.shopping.packs import parse_size
+from app.shopping.packs import each_grams, parse_size
 
 BASE_URLS = {"certification": "https://api-ce.kroger.com/v1", "production": "https://api.kroger.com/v1"}
 APP_SCOPE = "product.compact"
@@ -147,11 +147,29 @@ def _price(item: dict) -> float | None:
 
 
 def _available(item: dict) -> bool:
-    """Best effort: a fulfillment flag means "approved for", not "in stock"."""
+    """Can be added for pickup, the modality MealCart uses. Best effort: a fulfillment flag means "approved
+    for pickup", and the stock level is the store's estimate. In-store-only items showed up as unavailable
+    in a pickup cart, so pickup (curbside) is required."""
     if (item.get("inventory") or {}).get("stockLevel") == OUT_OF_STOCK:
         return False
     f = item.get("fulfillment") or {}
-    return bool(f.get("inStore") or f.get("curbside") or f.get("delivery")) if f else True
+    return bool(f.get("curbside")) if f else True
+
+
+LB_G = 453.592
+
+
+def piece_grams(product_name: str, item: str) -> float | None:
+    """Typical weight of one piece of a product Kroger sells by weight but counts "each" in the cart.
+
+    A live cart (2026-11-28) showed what quantity means for these: "Jumbo Yellow Onions × 1" is one onion
+    (about $0.55), "Bananas × 2" is two bunches (avg 1.03 lb each), and "Chicken Breasts × 2" was two family
+    packs of about 10 lb each. So for produce, quantity counts pieces of a known typical weight; for packs of
+    unknown weight (meat), there's no safe number and the shopper prefers fixed-size packs instead.
+    """
+    if "bunch" in product_name.lower():
+        return 450.0
+    return each_grams(item)
 
 
 # Kroger's own product categories that are never groceries. Live searches returned a hair conditioner for
@@ -169,10 +187,19 @@ def to_candidates(payload: dict, item: str) -> list[Candidate]:
         items = product.get("items") or [{}]
         first = items[0]
         size = first.get("size") or ""
+        name = product.get("description") or ""
+        sold_by = first.get("soldBy") or "UNIT"
+        price, pack_grams = _price(first), (parse_size(size, item) if size else None)
+        if sold_by == "WEIGHT":                       # priced per pound, counted per piece in the cart
+            grams = piece_grams(name, item)
+            pack_grams = grams
+            if grams and price:
+                price = round(price * grams / LB_G, 2)
+            size = f"each, about {grams:.0f} g" if grams else "sold by weight, pack size varies"
         out.append(Candidate(
-            index=len(out), name=product.get("description") or "", size=size, price=_price(first),
-            pack_grams=parse_size(size, item) if size else None, unit="ct", in_stock=_available(first),
-            upc=product.get("upc") or product.get("productId") or "", sold_by=first.get("soldBy") or "UNIT"))
+            index=len(out), name=name, size=size, price=price, pack_grams=pack_grams, unit="ct",
+            in_stock=_available(first), upc=product.get("upc") or product.get("productId") or "",
+            sold_by=sold_by))
     return out
 
 

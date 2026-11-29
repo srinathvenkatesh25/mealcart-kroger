@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from app import db
 from app.hitl import events
 from app.hitl.events import Emit
-from app.models import CartReport, GroceryItem, GroceryList, MealPlan, MealSpec
+from app.models import CartReport, GroceryItem, GroceryList, MealPlan, MealSpec, Product
 from app.nutrition import validator
 from app.nutrition.maps import canonical_key
 from app.nutrition.usda import MacroLookup, UnknownIngredientError
@@ -147,11 +147,52 @@ def _usable(picks: dict[str, int | None], key: str, cands: list[Candidate]) -> C
     return cands[idx]
 
 
+async def pick_products(site: Site, llm: StructuredLLM, items: list[GroceryItem], run_id: str | None
+                        ) -> tuple[dict[str, Candidate], list[GroceryItem]]:
+    """Search every item at the store, then one LLM call picks a buyable product for each.
+    Returns the picks by item name, and the items nothing was picked for."""
+    found = list(zip(items, await search_all(site, [i.name for i in items])))
+    picks = await _pick(llm, [(i.name, i.total_grams, c) for i, c in found if c], "pick", run_id)
+    picked: dict[str, Candidate] = {}
+    missing: list[GroceryItem] = []
+    for item, cands in found:
+        cand = _usable(picks, item.name, cands)
+        if cand:
+            picked[item.name] = cand
+        else:
+            missing.append(item)
+    return picked, missing
+
+
+def packs_for(item: GroceryItem, cand: Candidate) -> tuple[int, list[str]]:
+    """How many to add (Python arithmetic, never the LLM), and anything the user should check."""
+    if cand.pack_grams:
+        return packs_needed(item.total_grams, cand.pack_grams), []
+    if cand.sold_by == "WEIGHT":
+        return 1, [f"{cand.name} is sold by weight in packs of varying size; check the amount in your Kroger cart"]
+    return 1, [f"Could not read the size of {cand.name}; added 1, check the amount"]
+
+
+def as_product(item: GroceryItem, cand: Candidate) -> Product:
+    packs, _ = packs_for(item, cand)
+    return Product(name=cand.name, size=cand.size, upc=cand.upc, price_usd=cand.price,
+                   pack_grams=cand.pack_grams, packs=packs, sold_by=cand.sold_by)
+
+
+def _from_product(p: Product) -> Candidate:
+    return Candidate(index=0, name=p.name, size=p.size, price=p.price_usd, pack_grams=p.pack_grams, unit="ct",
+                     in_stock=True, upc=p.upc, sold_by=p.sold_by)
+
+
 async def fill_cart(spec: MealSpec, plan: MealPlan, grocery_list: GroceryList, *, site: Site,
                     llm: StructuredLLM, lookup: MacroLookup, ask: Ask, emit: Emit,
                     run_id: str | None = None, elsewhere: Callable[[str], bool] | None = None,
                     ) -> tuple[CartReport, bool]:
-    """Returns the report and whether every item to buy at Kroger was sent (cart_ready)."""
+    """Returns the report and whether every item to buy at Kroger was sent (cart_ready).
+
+    Items that already carry the product picked before approval are sent as approved, with no new search
+    or LLM call; the rest are searched and picked here.
+    """
     rid = run_id or ""
     notes: list[str] = []
     store = site.store_name
@@ -160,17 +201,13 @@ async def fill_cart(spec: MealSpec, plan: MealPlan, grocery_list: GroceryList, *
     buy_elsewhere = [i.name for i in grocery_list.items if is_elsewhere(i.name)]
     await emit(events.progress(rid, "shop", f"Shopping at {store}"))
 
-    # 1. Search every item at the store, then one LLM call picks the products.
-    found = list(zip(to_buy, await search_all(site, [i.name for i in to_buy])))
-    picks = await _pick(llm, [(i.name, i.total_grams, c) for i, c in found if c], "pick", run_id)
-    assigned: dict[str, Assignment] = {}
+    # 1. Products approved with the list go in as they are; the rest are searched and picked now.
+    assigned: dict[str, Assignment] = {i.name: Assignment(_from_product(i.product)) for i in to_buy if i.product}
+    unpicked = [i for i in to_buy if i.name not in assigned]
     missing: list[GroceryItem] = []
-    for item, cands in found:
-        cand = _usable(picks, item.name, cands)
-        if cand:
-            assigned[item.name] = Assignment(cand)
-        else:
-            missing.append(item)
+    if unpicked:
+        picked, missing = await pick_products(site, llm, unpicked, run_id)
+        assigned |= {name: Assignment(cand) for name, cand in picked.items()}
 
     # 2. Substitutes only for what the store lacks: search, one LLM call, then re-validate macros.
     sub_rows = []
@@ -203,12 +240,8 @@ async def fill_cart(spec: MealSpec, plan: MealPlan, grocery_list: GroceryList, *
     items_by_name = {i.name: i for i in to_buy}
     order: list[tuple[str, Assignment, int]] = []
     for name, a in assigned.items():
-        c = a.cand
-        packs = packs_needed(items_by_name[name].total_grams, c.pack_grams) if c.pack_grams else 1
-        if not c.pack_grams:
-            notes.append(f"Could not read the size of {c.name}; added 1, check the amount")
-        if c.sold_by == "WEIGHT":
-            notes.append(f"{c.name} is sold by weight; check the amount in your Kroger cart")
+        packs, check = packs_for(items_by_name[name], a.cand)
+        notes += check
         order.append((name, a, packs))
 
     since = (datetime.now(timezone.utc) - RESEND_WINDOW).isoformat()
@@ -267,6 +300,10 @@ def _buyable(cands: list[Candidate]) -> tuple[list[Candidate], list[int]]:
     """What can actually go in the cart (in stock, with a UPC), renumbered from 0 for the prompt, and
     each one's position in the original list."""
     keep = [i for i, c in enumerate(cands) if c.in_stock and c.upc]
+    # Packs sold by weight with no typical piece size (meat trays) can be anything from 1 to 10+ lb: a live
+    # cart got two 10 lb family packs of chicken for 2 lb needed. Offer them only when nothing else is buyable.
+    sized = [i for i in keep if not (cands[i].sold_by == "WEIGHT" and not cands[i].pack_grams)]
+    keep = sized or keep
     return [replace(cands[i], index=n) for n, i in enumerate(keep)], keep
 
 

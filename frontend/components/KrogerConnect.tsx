@@ -20,6 +20,25 @@ interface Props {
   onStore: (store: { id: string | null; name: string }) => void;
 }
 
+const CONFIRM_KEY = "mealcart.storeConfirmed";
+
+/** The store the user last confirmed as their Kroger account's pickup store (remembered in this browser). */
+function readConfirmed(): string | null {
+  try {
+    return localStorage.getItem(CONFIRM_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeConfirmed(id: string): void {
+  try {
+    localStorage.setItem(CONFIRM_KEY, id);
+  } catch {
+    // not remembered next time; fine
+  }
+}
+
 /** Connect a Kroger account (sign-in happens on Kroger's own page) and pick the store to plan and shop for. */
 export default function KrogerConnect({ zip, storeId, storeName, onStore }: Props) {
   const [status, setStatus] = useState<KrogerStatus | null>(null);
@@ -31,6 +50,9 @@ export default function KrogerConnect({ zip, storeId, storeName, onStore }: Prop
   const [offline, setOffline] = useState<string | null>(null);   // a picked store with no searchable products
   const [held, setHeld] = useState<HeldCart | null>(null);         // what MealCart has added to the Kroger cart
   const [clearing, setClearing] = useState(false);
+  // Kroger's API can't tell which store the account uses, and the cart goes to that one: a run priced at
+  // Oakland while the account picked up at Mt Zion came back with "out of stock" items. Make the user confirm.
+  const [confirmed, setConfirmed] = useState(() => Boolean(storeId) && readConfirmed() === storeId);
 
   useEffect(() => {
     if (window.location.search.includes("kroger=")) window.history.replaceState(null, "", window.location.pathname);
@@ -132,6 +154,7 @@ export default function KrogerConnect({ zip, storeId, storeName, onStore }: Prop
               const picked = options.find((o) => o.id === e.target.value);
               onStore({ id: picked?.id ?? null, name: picked?.name ?? "" });
               setOffline(null);
+              setConfirmed(Boolean(picked) && readConfirmed() === picked?.id);
               if (picked) {
                 krogerStoreOnline(picked.id)
                   .then((online) => setOffline(online ? null : picked.name))
@@ -147,6 +170,20 @@ export default function KrogerConnect({ zip, storeId, storeName, onStore }: Prop
             onClick={find}>{looking ? "Looking…" : "Find stores"}</button>
         </p>
         <small>Pick the store selected in your Kroger account: Kroger adds items to that store&apos;s cart.</small>
+        {storeId && (
+          <label className="store-confirm">
+            <input type="checkbox" required checked={confirmed}
+              onChange={(e) => {
+                setConfirmed(e.target.checked);
+                if (e.target.checked) writeConfirmed(storeId);
+              }} />
+            <span>
+              {storeName || "This store"} is the pickup store in my Kroger account. Check the store name at the top of{" "}
+              <a href="https://www.kroger.com/cart" target="_blank" rel="noreferrer">your Kroger cart</a>: prices and
+              stock here are for this store.
+            </span>
+          </label>
+        )}
         {offline && (
           <small className="warn" role="alert">
             {offline} has no products MealCart can search (some Kroger-family stores aren&apos;t on Kroger&apos;s online

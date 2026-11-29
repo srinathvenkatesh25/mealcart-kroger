@@ -73,12 +73,25 @@ class MealPlan(BaseModel):
     days: list[DayPlan]
 
 
+class Product(BaseModel):
+    """The Kroger product picked for a grocery item before approval; the cart gets exactly this."""
+
+    name: str
+    size: str
+    upc: str
+    price_usd: float | None          # per pack (per piece for produce sold by weight)
+    pack_grams: float | None
+    packs: int
+    sold_by: str = "UNIT"
+
+
 class GroceryItem(BaseModel):
     name: str
     total_grams: float
     purchase_qty: str
     substitutes: list[str] = []
     est_price_usd: float | None = None
+    product: Product | None = None
 
 
 class GroceryList(BaseModel):

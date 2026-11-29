@@ -87,12 +87,24 @@ export interface Nutrition {
   per_meal: Record<string, MealNutrition[]>;
 }
 
+/** The Kroger product picked before approval: exactly what goes into the cart. */
+export interface Product {
+  name: string;
+  size: string;
+  upc: string;
+  price_usd: number | null;
+  pack_grams: number | null;
+  packs: number;
+  sold_by: string;
+}
+
 export interface GroceryItem {
   name: string;
   total_grams: number;
   purchase_qty: string;
   substitutes: string[];
   est_price_usd: number | null;
+  product?: Product | null;
 }
 
 export interface GroceryList {

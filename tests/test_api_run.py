@@ -26,7 +26,8 @@ def catalog(without=()):
 def scripted_llm():
     return ScriptedLLM({
         "plan": [week(rough_day("Monday"))],
-        "pick": [shopper.Picks(picks=[shopper.Pick(item=i, index=0) for i in ITEMS])],
+        # Products are picked before approval, and again after a repair or swap rebuilds the list.
+        "pick": [shopper.Picks(picks=[shopper.Pick(item=i, index=0) for i in ITEMS]) for _ in range(4)],
     })
 
 
@@ -168,8 +169,9 @@ def test_an_item_the_store_does_not_sell_is_replanned_before_approval():
             progress = [m["message"] for m in seen if m["type"] == "run.progress"]
             assert any(p.startswith("Not sold at Kroger - Champaign: onion") for p in progress)
             assert "onion" not in {i["name"] for i in plan["grocery_list"]["items"]}
-        assert [p for p, _ in world.llms[0].calls] == ["plan", "repair"]
-        assert "onion" in world.llms[0].calls[1][1] and "not sold at Kroger - Champaign" in world.llms[0].calls[1][1]
+        assert [p for p, _ in world.llms[0].calls] == ["plan", "pick", "repair", "pick"]
+        repair_prompt = next(user for purpose, user in world.llms[0].calls if purpose == "repair")
+        assert "onion" in repair_prompt and "not sold at Kroger - Champaign" in repair_prompt
 
 
 def _with(world, extra):
@@ -236,7 +238,8 @@ def test_approval_survives_server_restart():
             ws.send_json({"type": "hitl.response", "kind": "plan_approval", "value": "approved"})
             receive_until(ws, "cart.ready")
         assert client.get(f"/api/runs/{run_id}").json()["status"] == "cart_ready"
-    assert [p for p, _ in world.llms[0].calls] == ["plan"]  # the plan was not regenerated
+    # the plan was not regenerated, and the products approved before the restart were sent without a new pick
+    assert [p for p, _ in world.llms[0].calls] == ["plan", "pick"]
 
 
 def test_kroger_sign_in_failure_is_reported_not_silent():
@@ -313,7 +316,7 @@ def test_swap_a_meal_before_approving():
         assert "masoor dal" in client.get(f"/api/runs/{run_id}").json()["meal_spec_json"]["dislikes"]
         planning = [p for p, _ in world.llms[0].calls if p != "pick"]
         assert planning == ["plan", "swap"]  # one call for the swap, no repairs needed
-        swap_prompt = world.llms[0].calls[1][1]
+        swap_prompt = next(user for purpose, user in world.llms[0].calls if purpose == "swap")
         assert "not a fan of dal" in swap_prompt and "Monday's dinner" in swap_prompt
 
 
@@ -328,4 +331,4 @@ def test_swap_of_missing_meal_asks_again_without_llm():
             again, seen = receive_until(ws, "hitl.required")
             assert again["kind"] == "plan_approval"
             assert "There's no dinner on Friday to swap" in [m.get("message") for m in seen]
-        assert [p for p, _ in world.llms[0].calls] == ["plan"]
+        assert [p for p, _ in world.llms[0].calls] == ["plan", "pick"]   # no AI call for the impossible swap
