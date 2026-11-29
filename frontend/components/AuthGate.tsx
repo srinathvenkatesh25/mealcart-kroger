@@ -43,7 +43,9 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 }
 
 function ServerWait({ state }: { state: "checking" | "waking" | "down" }) {
-  if (state === "checking") return null;
+  if (state === "checking") {
+    return <main className="gate" aria-live="polite"><p className="wordmark">MealCart</p><p>Connecting…</p></main>;
+  }
   return (
     <main className="gate" aria-live="polite">
       <p className="wordmark">MealCart</p>

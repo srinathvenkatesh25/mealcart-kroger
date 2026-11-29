@@ -19,18 +19,23 @@ async function api(path: string, init: RequestInit = {}): Promise<Response> {
  */
 export async function waitForServer(onWaiting: () => void, limitMs = 90_000): Promise<boolean> {
   const started = Date.now();
-  let told = false;
-  while (Date.now() - started < limitMs) {
-    try {
-      const resp = await fetch(`${API_URL}/health`, { cache: "no-store" });
-      if (resp.ok) return true;
-    } catch {
-      // asleep or starting: try again
+  // A sleeping Render service doesn't refuse the request: it holds it open while it wakes. So say "waking"
+  // on a timer, not after an answer, and give each attempt its own time limit.
+  const slow = setTimeout(onWaiting, 1500);
+  try {
+    while (Date.now() - started < limitMs) {
+      try {
+        const resp = await fetch(`${API_URL}/health`, { cache: "no-store", signal: AbortSignal.timeout(20_000) });
+        if (resp.ok) return true;
+      } catch {
+        // asleep, waking or unreachable: try again
+      }
+      await new Promise((r) => setTimeout(r, 3000));
     }
-    if (!told && Date.now() - started > 1500) { onWaiting(); told = true; }
-    await new Promise((r) => setTimeout(r, 3000));
+    return false;
+  } finally {
+    clearTimeout(slow);
   }
-  return false;
 }
 
 /** Keep the hosted API awake while a run is open (it sleeps after 15 minutes without requests). */
