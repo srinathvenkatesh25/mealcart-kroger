@@ -67,6 +67,12 @@ class Settings(BaseSettings):
     web_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
 
+def web_origins() -> list[str]:
+    """WEB_ORIGINS as clean origins. A browser's Origin header has no trailing slash, quotes or spaces, so
+    "https://x.vercel.app/" in the setting would silently block the page (CORS); tolerate those slips."""
+    return [o.strip().strip("'\"").rstrip("/") for o in get_settings().web_origins.split(",") if o.strip()]
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

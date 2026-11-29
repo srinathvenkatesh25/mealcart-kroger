@@ -24,7 +24,7 @@ from fastapi.responses import RedirectResponse
 
 from app import db
 from app.auth import current_user
-from app.config import get_settings
+from app.config import web_origins
 from app.shopping.kroger import CART_URL, KrogerClient, KrogerError
 
 router = APIRouter(prefix="/api/kroger")
@@ -36,7 +36,7 @@ def _client(request: Request, user: str) -> KrogerClient:
 
 
 def _page() -> str:
-    return get_settings().web_origins.split(",")[0]
+    return web_origins()[0]
 
 
 @router.get("/status")

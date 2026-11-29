@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from app.api import kroger, runs, ws
-from app.config import get_settings
+from app.config import get_settings, web_origins
 from app.db import close as close_db
 from app.db import init_db, recover_runs_after_restart
 from app.graph.graph import build_graph, checkpoint_serde
@@ -60,7 +60,7 @@ def create_app(deps: Deps | None = None) -> FastAPI:
 
     app = FastAPI(title="MealCart Agent", lifespan=lifespan)
     # The web page (Next.js dev server) runs on its own port on this machine.
-    app.add_middleware(CORSMiddleware, allow_origins=get_settings().web_origins.split(","),
+    app.add_middleware(CORSMiddleware, allow_origins=web_origins(),
                        allow_methods=["GET", "POST"], allow_headers=["content-type", "authorization"])
     app.include_router(runs.router)
     app.include_router(kroger.router)

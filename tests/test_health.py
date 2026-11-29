@@ -16,3 +16,11 @@ def test_cors_allows_the_web_page():
             "Origin": "http://localhost:3000", "Access-Control-Request-Method": "POST",
             "Access-Control-Request-Headers": "content-type"})
     assert resp.headers["access-control-allow-origin"] == "http://localhost:3000"
+
+
+def test_web_origins_tolerate_trailing_slashes_quotes_and_spaces(monkeypatch):
+    from app.config import get_settings, web_origins
+    monkeypatch.setenv("WEB_ORIGINS", ' "https://mealcart-tau.vercel.app/" , http://localhost:3000 ')
+    get_settings.cache_clear()
+    assert web_origins() == ["https://mealcart-tau.vercel.app", "http://localhost:3000"]
+    get_settings.cache_clear()
